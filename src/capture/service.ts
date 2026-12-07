@@ -14,14 +14,20 @@ export const readmeSelectors = [
 const MAX_HEIGHT = 10000;
 const MAX_PIXELS = 16_000_000;
 const README_LEFT_MARGIN = 32;
+const README_RIGHT_MARGIN = 8;
 
-export function readmeClip(bounds: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>) {
+export function readmeClip(
+  bounds: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
+  pageWidth: number
+) {
   const x = Math.max(0, Math.floor(bounds.left) - README_LEFT_MARGIN);
   const y = Math.max(0, Math.floor(bounds.top));
+  const right = Math.ceil(bounds.right);
+  const rightMargin = Math.min(README_RIGHT_MARGIN, Math.max(0, pageWidth - right));
   return {
     x,
     y,
-    width: Math.ceil(bounds.right) - x,
+    width: right + rightMargin - x,
     height: Math.ceil(bounds.bottom) - y,
   };
 }
@@ -212,9 +218,10 @@ export class CaptureService extends EnhancedScreenshotService {
           right: rect.right + window.scrollX,
           top: rect.top + window.scrollY,
           bottom: rect.bottom + window.scrollY,
+          pageWidth: document.documentElement.scrollWidth,
         };
       });
-      options.clip = readmeClip(bounds);
+      options.clip = readmeClip(bounds, bounds.pageWidth);
     }
 
     if (options.clip || options.fullPage) {
