@@ -1,0 +1,5 @@
+[mcp_servers.lonoup_capture]
+command = "bun"
+args = ["./src/agent/mcp.ts"]
+env_vars = ["CAPTURE_MCP_PORT"]
+tool_timeout_sec = 100

@@ -67,6 +67,14 @@ The browser and Docker acceptance commands use public GitHub repositories and re
 
 To run the Bun app bundle, keep the checkout’s production dependencies installed, change into `dist/app`, and run `bun index.js`. Set `CAPTURE_DATA_DIR` to the absolute path of your existing data directory if you want that instance to use your saved state.
 
+## Codex and MCP agents
+
+Start Capture with `bun run start` and open this repository in Codex. In a trusted workspace, the project’s `.codex/config.toml` registers `lonoup_capture`. Start a new Codex session after adding the configuration.
+
+For example, ask Codex to capture the README for `https://github.com/octocat/Spoon-Knife` in dark mode and export a square WebP. Codex can call `capture_image` for a capture ID and pass it to `export_capture`. Exports are saved to `out/capture/` and the tool returns the full file path. The agent can also list captures and brands and read the capture defaults.
+
+Other MCP clients can launch the same STDIO server from the repository root with `bun ./src/agent/mcp.ts`. Set `CAPTURE_MCP_PORT` in the MCP server’s environment if Capture uses a port other than 3000. The MCP server connects to the loopback API and uses the same URL checks as the app.
+
 ## Upstream attribution
 
 LonoUp Capture is based on [jinzhongjia/screenshot](https://github.com/jinzhongjia/screenshot), release 0.0.5. The package name, upstream library exports, examples, and [Chinese documentation](README.zh-CN.md) retain that attribution. Upstream package metadata declares MIT. No full copyright and license notice was available in the upstream repository at the forked revision. Obtain that notice from upstream before redistribution.

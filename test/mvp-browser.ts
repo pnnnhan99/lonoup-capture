@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import sharp from 'sharp';
 import type { Edit } from '../src/capture/schema';
@@ -273,8 +275,47 @@ try {
   assert.equal(overviewResponse.status(), 201);
   assert.equal((await overviewResponse.json()).mode, 'overview');
   assert.deepEqual(pageErrors, []);
+
+  const agent = new Client({ name: 'capture-acceptance', version: '1.0.0' });
+  let exportPath: string | undefined;
+  try {
+    await agent.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ['src/agent/mcp.ts'],
+        env: { CAPTURE_MCP_PORT: String(port) },
+      })
+    );
+    const { tools } = await agent.listTools();
+    assert.ok(tools.some((tool) => tool.name === 'export_capture'));
+    const rejected = await agent.callTool({
+      name: 'capture_image',
+      arguments: { url: 'http://127.0.0.1/' },
+    });
+    assert.equal(rejected.isError, true);
+    assert.match(JSON.stringify(rejected.content), /blocked_target/);
+    const captured = await agent.callTool({
+      name: 'capture_image',
+      arguments: { url: repo, mode: 'readme', theme: 'dark' },
+    });
+    assert.ok(!captured.isError, JSON.stringify(captured.content));
+    const { capture } = captured.structuredContent as { capture: { id: string; editor: Edit } };
+    assert.equal(capture.editor.brandId, dark.editor.brandId);
+    const exported = await agent.callTool({
+      name: 'export_capture',
+      arguments: { captureId: capture.id, ratio: '1:1', format: 'webp' },
+    });
+    assert.ok(!exported.isError, JSON.stringify(exported.content));
+    exportPath = (exported.structuredContent as { path: string }).path;
+    const info = await sharp(readFileSync(exportPath)).metadata();
+    assert.equal(info.format, 'webp');
+    assert.equal(info.width, info.height);
+  } finally {
+    await agent.close();
+    if (exportPath) rmSync(exportPath, { force: true });
+  }
   console.log(
-    'Browser acceptance passed: real GitHub themes, brand reuse after restart, crop and download parity, history, mobile, localization, request boundary.'
+    'Browser acceptance passed: real GitHub themes, brand reuse after restart, crop and download parity, history, mobile, localization, request boundary, and MCP capture and export.'
   );
 } finally {
   try {
