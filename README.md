@@ -21,8 +21,8 @@ bun run start
 
 1. Open **Brands** and upload a still transparent PNG or WebP logo up to 4 MB. The first brand becomes the default. Use **Set as default** or **Settings** to change it.
 2. Paste a public GitHub repository URL in **Capture**. Auto detect opens the repository and captures its visible README. Choose a light or dark capture theme independently of the app’s appearance.
-3. Adjust the crop ratio, zoom, horizontal and vertical position, or logo placement, size, opacity, and padding. Download as PNG, JPEG, or WebP.
-4. Reopen a capture from **History** to edit or export again. The original is kept and the last exported edit is saved. Saved brands are available after restart.
+3. Adjust the crop ratio, zoom, horizontal and vertical position, or logo placement, size, opacity, and padding. Download as PNG, JPEG, or WebP. Use **Save as default** to reuse the current capture mode, theme, brand, and editor options for new captures.
+4. Use **Save edits** to keep the current edit in **History**. Downloading also saves the edit. Reopen a capture from History to edit or export it again.
 
 Other capture modes include repository overview, visible area and full page. If a README is absent, use **Capture overview**. Vietnamese and English are available in **Settings**.
 
@@ -45,7 +45,7 @@ Chromium must be allowed to start its sandbox on the Docker host. If the contain
 ## API and development
 
 - `GET /health` checks that the HTTP app is live.
-- `/api/v1/captures` lists and creates captures. Use `/:id` to read or delete, `/:id/original` to read the original, and `/:id/preview` or `/:id/export` to render an edit.
+- `/api/v1/captures` lists and creates captures. Use `/:id` to read, save edits with PATCH, or delete a capture, `/:id/original` to read the original, and `/:id/preview` or `/:id/export` to render an edit.
 - `/api/v1/brands` lists and creates brands. Creation uses multipart fields `name` and `logo`. Patch `/:id` to update the name or overlay preset, and post PNG or WebP bytes to `/:id/logos` to replace its logo.
 - `/api/v1/settings` supports GET and PATCH.
 - Local `POST /screenshot` supports basic typed screenshot options and JSON or image output. The server rejects user-supplied scripts, browser flags, authentication headers, and cookies. The TypeScript library and Worker remain separate entry points.

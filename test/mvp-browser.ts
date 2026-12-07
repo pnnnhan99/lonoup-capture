@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import sharp from 'sharp';
+import type { Edit } from '../src/capture/schema';
 
 const dir = mkdtempSync(join(tmpdir(), 'lonoup-browser-'));
 const downloadDir = join(dir, 'downloads');
@@ -83,7 +84,7 @@ async function capture(page: Page, theme: string) {
     originalUrl: string;
     width: number;
     height: number;
-    editor: { brandId: string };
+    editor: Edit;
   };
 }
 
@@ -171,6 +172,22 @@ try {
   assert.ok(downloaded?.length, 'Chromium downloaded a PNG');
   assert.deepEqual(downloaded, expected);
 
+  await page.select('#ratio', '16:9');
+  await page.select('#format', 'jpeg');
+  await page.click('#save-edit');
+  await page.waitForFunction(
+    () => document.querySelector('#edit-save-status')?.textContent === 'Edits saved to History.'
+  );
+
+  await page.select('#capture-mode', 'readme');
+  await page.select('#capture-theme', 'dark');
+  await page.select('#ratio', '4:3');
+  await page.select('#format', 'webp');
+  await page.click('#save-capture-defaults');
+  await page.waitForFunction(
+    () => document.querySelector('#status')?.textContent === 'Defaults saved for new captures.'
+  );
+
   await page.click('[data-view=settings]');
   await page.select('#language', 'vi');
   await page.select('#appearance', 'dark');
@@ -190,13 +207,26 @@ try {
       document.documentElement.lang === 'vi' &&
       document.documentElement.dataset.appearance === 'dark'
   );
+  assert.equal(
+    await page.$eval('#capture-mode', (node) => (node as HTMLSelectElement).value),
+    'readme'
+  );
+  assert.equal(
+    await page.$eval('#capture-theme', (node) => (node as HTMLSelectElement).value),
+    'dark'
+  );
   await page.click('[data-view=history]');
   await page.waitForSelector('#history-list article');
   await page.click('#history-list article button');
   await page.waitForFunction(
-    () => document.querySelector<HTMLSelectElement>('#ratio')?.value === '1:1'
+    () =>
+      document.querySelector<HTMLSelectElement>('#ratio')?.value === '16:9' &&
+      document.querySelector<HTMLSelectElement>('#format')?.value === 'jpeg'
   );
   const dark = await capture(page, 'dark');
+  assert.equal(dark.editor.ratio, '4:3');
+  assert.equal(dark.editor.format, 'webp');
+  assert.equal(dark.editor.overlay.position, 'top-left');
   const previewFits = await page.$eval('#preview-image', (image) => {
     const bounds = image.getBoundingClientRect();
     const canvas = image.parentElement!.getBoundingClientRect();

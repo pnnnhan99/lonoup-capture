@@ -361,6 +361,9 @@ output {
 .export button {
   width: 100%;
 }
+#edit-save-status:empty {
+  display: none;
+}
 .status,
 .fallback {
   padding: 10px 14px;

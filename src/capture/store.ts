@@ -20,7 +20,9 @@ export const initialSettings = {
   language: 'en' as 'en' | 'vi',
   appearance: 'system' as 'system' | Theme,
   theme: 'light' as Theme,
+  captureMode: 'auto' as Mode,
   defaultBrandId: null as string | null,
+  defaultEdit: null as Edit | null,
 };
 
 type Settings = typeof initialSettings;
@@ -203,9 +205,13 @@ export class CaptureStore {
     const id = randomUUID();
     this.db
       .transaction(() => {
-        const brandId = this.settings().defaultBrandId;
+        const { defaultBrandId: brandId, defaultEdit } = this.settings();
         const rules = brandId ? this.brand(brandId).overlay : defaultOverlay;
-        const editor = edit({ brandId, overlay: rules });
+        const editor = {
+          ...(defaultEdit ?? edit({})),
+          brandId,
+          overlay: defaultEdit && defaultEdit.brandId === brandId ? defaultEdit.overlay : rules,
+        };
         this.write(id, original);
         this.db.run('INSERT INTO captures VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
           id,
@@ -243,7 +249,11 @@ export class CaptureStore {
   }
 
   saveEdit(id: string, editor: Edit) {
-    this.db.run('UPDATE captures SET editor=? WHERE id=?', [JSON.stringify(editor), id]);
+    const { changes } = this.db.run('UPDATE captures SET editor=? WHERE id=?', [
+      JSON.stringify(editor),
+      id,
+    ]);
+    if (!changes) throw new CaptureError('capture_missing', 404);
   }
 
   deleteCapture(id: string) {
