@@ -19,12 +19,15 @@ $env:PUPPETEER_EXECUTABLE_PATH = 'C:\Program Files\Google\Chrome\Application\chr
 bun run start
 ```
 
-1. Open **Brands** and upload a still transparent PNG or WebP logo up to 4 MB. The first brand becomes the default. Use **Set as default** or **Settings** to change it.
-2. Paste a public GitHub repository URL in **Capture**. Auto detect opens the repository and captures its visible README. Choose a light or dark capture theme independently of the app’s appearance.
-3. Adjust the crop ratio, zoom, horizontal and vertical position, or logo placement, size, opacity, and padding. Download as PNG, JPEG, or WebP. Use **Save as default** to reuse the current capture mode, theme, brand, and editor options for new captures.
-4. Use **Save edits** to keep the current edit in **History**. Downloading also saves the edit. Reopen a capture from History to edit or export it again.
+1. Add a still transparent PNG or WebP in **Brands**. The first brand becomes the default. A brand can keep a primary logo and up to four named alternatives.
+2. Paste a repository URL in **Capture**, or use **Paste URL**. Auto detect captures the visible GitHub README in your chosen light or dark theme. Use **Capture & download** to apply your saved defaults and download in one step.
+3. Use **Copy image** for a PNG on the clipboard. If image writes are unavailable, Capture downloads the selected export format. **Capture again** repeats the last successful URL and options in this tab. Capture remembers the last mode, theme, and README framing across reloads.
+4. Open **Image editor** to choose PNG, JPEG, or WebP, change the ratio or zoom, pan the crop, or drag a logo to a custom position. **Save image preset** stores a named edit. To keep a different watermark for a ratio, switch to that ratio, adjust the watermark, and update the preset. Choose a default preset in **Settings**.
+5. **History** keeps originals and saved edits. Exporting or clicking **Save edits** saves the current edit. **Restore capture defaults** loads the current saved defaults. **Reset** resets the crop and logo placement for the selected brand.
 
-Other capture modes include repository overview, visible area and full page. If a README is absent, use **Capture overview**. Vietnamese and English are available in **Settings**.
+**README framing** adds the GitHub README header, limits capture to the first visible section, and sets a maximum image height. Positive top offsets trim the start and positive bottom offsets extend the end. Long READMEs are clipped to the height and pixel limits. For repositories without a visible README, choose **Capture overview**. Viewport and full-page modes are also available for public webpages.
+
+Open **Batch**, paste up to 10 public URLs on separate lines, and choose one brand, preset, and capture theme. The queue validates URLs, collapses duplicate repository links, and captures one item at a time. Cancel pending items while the current item finishes, or retry a failed item. Open individual previews, download individual images, or download a ZIP of completed outputs up to 48 MiB. Batch progress is held for the current app process. Completed images remain in History subject to its retention limits.
 
 ## Storage and local deployment
 
@@ -45,9 +48,12 @@ Chromium must be allowed to start its sandbox on the Docker host. If the contain
 ## API and development
 
 - `GET /health` checks that the HTTP app is live.
-- `/api/v1/captures` lists and creates captures. Use `/:id` to read, save edits with PATCH, or delete a capture, `/:id/original` to read the original, and `/:id/preview` or `/:id/export` to render an edit.
+- `/api/v1/captures` lists and creates captures with optional brand, preset, and README framing. Use `/:id` to read, save edits with PATCH, or delete a capture, `/:id/original` to read the original, and `/:id/preview` or `/:id/export` to render an edit.
 - `/api/v1/brands` lists and creates brands. Creation uses multipart fields `name` and `logo`. Patch `/:id` to update the name or overlay preset, and post PNG or WebP bytes to `/:id/logos` to replace its logo.
-- `/api/v1/settings` supports GET and PATCH.
+- `/api/v1/brands/:id/logo-library` accepts multipart fields `name` and `logo` for an additional logo. Read or delete it at `/api/v1/brands/:id/logos/:logoId`.
+- `/api/v1/presets` lists and creates named edits. Individual presets support GET, PATCH, and DELETE. Presets have `name`, `edit`, and optional `overlays` keyed by aspect ratio.
+- `/api/v1/batches` retrieves or starts the current queue. Use `/:id` for progress, POST to `/:id/cancel` or `/:id/retry`, and GET `/:id/zip` after processing.
+- `/api/v1/settings` supports GET and PATCH. `/api/v1/defaults` returns the resolved image edit.
 - Local `POST /screenshot` supports basic typed screenshot options and JSON or image output. The server rejects user-supplied scripts, browser flags, authentication headers, and cookies. The TypeScript library and Worker remain separate entry points.
 - Originals are capped at 16 megapixels, 10,000 pixels high and 24 MiB per capture. The app retains up to 60 captures and 256 MiB of original images. One browser capture runs at a time. Remote JavaScript and embedded documents are disabled, so pages that require them may render partially.
 
@@ -61,6 +67,7 @@ bun run build
 bun run build:lib
 bun run build:demo
 bun run worker:dry-run
+bun test/mvp-perf.ts
 ```
 
 The browser and Docker acceptance commands use public GitHub repositories and require network access. The Docker command creates a temporary Compose project and removes its test data afterward. If the host explicitly rejects Chromium's sandbox, the command reports the real capture skip and verifies the sandbox error response, export, and storage using a synthetic image. Set `CAPTURE_TEST_REQUIRE_SANDBOX=1` to require real Chromium captures in Docker. See the [MVP spec](docs/CAPTURE_MVP.md) and [verification notes](docs/MVP_ACCEPTANCE.md).
@@ -71,10 +78,19 @@ To run the Bun app bundle, keep the checkout’s production dependencies install
 
 Start Capture with `bun run start` and open this repository in Codex. In a trusted workspace, the project’s `.codex/config.toml` registers `lonoup_capture`. Start a new Codex session after adding the configuration.
 
-For example, ask Codex to capture the README for `https://github.com/octocat/Spoon-Knife` in dark mode and export a square WebP. Codex can call `capture_image` for a capture ID and pass it to `export_capture`. Exports are saved to `out/capture/` and the tool returns the full file path. The agent can also list captures and brands and read the capture defaults.
+| Tool | Example arguments |
+| --- | --- |
+| `capture_image` | `{"url":"https://github.com/octocat/Spoon-Knife","theme":"dark","readme":{"header":true,"height":900}}` |
+| `export_capture` | `{"captureId":"<capture-id>","format":"webp","ratio":"1:1","presetId":"<preset-id>"}` |
+| `list_captures` | `{"limit":10}` |
+| `list_brands` | `{}` |
+| `list_presets` | `{}` |
+| `get_capture_settings` | `{}` |
+
+Pass saved brand and preset UUIDs to `capture_image` or `export_capture`. In an export, an explicit ratio selects the preset watermark for that ratio. Exports are written to `out/capture/` with repository-based filenames, and the tool returns the full path. API errors include an error code and HTTP status in the MCP result.
 
 Other MCP clients can launch the same STDIO server from the repository root with `bun ./src/agent/mcp.ts`. Set `CAPTURE_MCP_PORT` in the MCP server’s environment if Capture uses a port other than 3000. The MCP server connects to the loopback API and uses the same URL checks as the app.
 
 ## Upstream attribution
 
-LonoUp Capture is based on [jinzhongjia/screenshot](https://github.com/jinzhongjia/screenshot), release 0.0.5. The package name, upstream library exports, examples, and [Chinese documentation](README.zh-CN.md) retain that attribution. Upstream package metadata declares MIT. No full copyright and license notice was available in the upstream repository at the forked revision. Obtain that notice from upstream before redistribution.
+LonoUp Capture is based on [jinzhongjia/screenshot](https://github.com/jinzhongjia/screenshot), release 0.0.5. The package name, upstream library exports, examples, and [Chinese documentation](README.zh-CN.md) retain that attribution. Upstream package metadata declares MIT. The full upstream copyright and permission notice remains unverified. See the dated source and archive checks before redistributing. [License history evidence](docs/MVP_ACCEPTANCE.md#upstream-license-evidence)

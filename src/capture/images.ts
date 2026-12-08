@@ -114,6 +114,9 @@ export async function renderImage(
 
   if (preview || config.format === 'png') return image.png().toBuffer();
   if (config.format === 'webp') return image.webp({ quality: 92 }).toBuffer();
+  if (!logo || config.overlay.opacity === 0) {
+    return image.flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();
+  }
   // Flatten after compositing so alpha in either layer has a predictable background.
   const composite = await image.png().toBuffer();
   return sharp(composite).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();

@@ -31,6 +31,7 @@ import {
   number,
   overlay,
   readmeOptions,
+  ratios,
   type Edit,
   type ReadmeOptions,
 } from '../capture/schema';
@@ -92,7 +93,11 @@ function name(value: unknown) {
 }
 
 function image(bytes: Buffer, format = 'png', filename?: string) {
-  return new Response(new Uint8Array(bytes), {
+  const data =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes);
+  return new Response(data, {
     headers: {
       'Content-Type': 'image/' + format,
       ...(filename ? { 'Content-Disposition': 'attachment; filename="' + filename + '"' } : {}),
@@ -137,11 +142,38 @@ function validatedEdit(input: Record<string, unknown>) {
   return config;
 }
 
-async function readCaptureEdit(request: Request) {
-  return validatedEdit(await readJson(request, editKeys));
+async function readCaptureEdit(request: Request, captureId?: string) {
+  const input = await readJson(
+    request,
+    captureId ? [...editKeys, 'presetId', 'fromSaved'] : editKeys
+  );
+  const { presetId, fromSaved, ...overrides } = input;
+  if (fromSaved !== undefined && typeof fromSaved !== 'boolean') {
+    throw new CaptureError('invalid_fields', 400);
+  }
+  if (presetId === undefined && !fromSaved) return validatedEdit(overrides);
+  const selectedBrand = overrides.brandId === undefined ? undefined : optionalId(overrides.brandId);
+  const ratio =
+    overrides.ratio === undefined ? undefined : choice(overrides.ratio, ratios, 'original');
+  const base =
+    presetId === undefined
+      ? store.capture(captureId!).editor
+      : store.initialEdit(selectedBrand, optionalId(presetId), ratio);
+  const brandId = selectedBrand === undefined ? base.brandId : selectedBrand;
+  const sameBrand = brandId === base.brandId;
+  const rule = sameBrand ? base.overlay : brandId ? store.brand(brandId).overlay : defaultOverlay;
+  return validatedEdit({
+    ...base,
+    ...overrides,
+    brandId,
+    logoId:
+      overrides.logoId === undefined ? (sameBrand ? base.logoId : undefined) : overrides.logoId,
+    overlay: overlay(overrides.overlay, rule),
+  });
 }
 
 const images = new Map<string, Buffer>();
+const rendering = new Map<string, Promise<Buffer>>();
 let cachedBytes = 0;
 function cachedImage(key: string, render: () => Promise<Buffer>) {
   const existing = images.get(key);
@@ -150,7 +182,9 @@ function cachedImage(key: string, render: () => Promise<Buffer>) {
     images.set(key, existing);
     return Promise.resolve(existing);
   }
-  return imageJob(async () => {
+  const pending = rendering.get(key);
+  if (pending) return pending;
+  const job = imageJob(async () => {
     const bytes = await render();
     if (bytes.length <= 4 * 1024 * 1024 && !images.has(key)) {
       images.set(key, bytes);
@@ -162,7 +196,9 @@ function cachedImage(key: string, render: () => Promise<Buffer>) {
       }
     }
     return bytes;
-  });
+  }).finally(() => rendering.delete(key));
+  rendering.set(key, job);
+  return job;
 }
 
 function renderedCapture(id: string, config: Edit, preview = false) {
@@ -450,6 +486,12 @@ async function api(request: Request, path: string) {
         'edit',
       ]);
       const settings = store.settings();
+      if (
+        input.edit !== undefined &&
+        (input.brandId !== undefined || input.presetId !== undefined)
+      ) {
+        throw new CaptureError('invalid_fields', 400);
+      }
       const config =
         input.edit === undefined
           ? store.initialEdit(
@@ -497,7 +539,7 @@ async function api(request: Request, path: string) {
       );
     }
     if (id && (action === 'preview' || action === 'export') && method === 'POST') {
-      const config = await readCaptureEdit(request);
+      const config = await readCaptureEdit(request, id);
       const preview = action === 'preview';
       const bytes = await renderedCapture(id, config, preview);
       if (!preview) store.saveEdit(id, config);

@@ -99,12 +99,19 @@ let completed = false;
 try {
   await compose(['up', '-d', '--build', '--wait', '--wait-timeout', '120']);
   const probe = await exec([
-    'chromium',
-    '--headless',
-    '--disable-background-networking',
-    '--no-first-run',
-    '--dump-dom',
-    'about:blank',
+    'bun',
+    '-e',
+    `
+      import puppeteer from 'puppeteer';
+      const browser = await puppeteer.launch({ args: ['--disable-background-networking'], timeout: 18000 });
+      try {
+        const page = await browser.newPage();
+        await page.goto('about:blank');
+        await page.screenshot();
+      } finally {
+        await browser.close();
+      }
+    `,
   ]);
   const sandbox = probe.status === 0;
   if (!sandbox) {

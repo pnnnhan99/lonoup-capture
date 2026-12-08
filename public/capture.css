@@ -597,7 +597,9 @@ dialog p {
     min-width: 0;
     gap: 4px;
     padding: 0 4px;
-    font-size: 13px;
+    font-size: 12px;
+    line-height: 1.15;
+    white-space: normal;
   }
   main {
     padding: 21px 12px 36px;
