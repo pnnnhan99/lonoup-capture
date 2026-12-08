@@ -1,4 +1,5 @@
 import { copy } from './locale';
+import { createBatchView } from './batch';
 import type { CaptureStore } from '../src/capture/store';
 import type { Edit, Overlay, ReadmeOptions } from '../src/capture/schema';
 
@@ -135,6 +136,7 @@ function localize() {
   notice(status, statusError);
   renderBrands();
   renderHistory();
+  batchView.render();
 }
 
 function syncSettings() {
@@ -155,6 +157,10 @@ async function navigate(view: string) {
     else button.removeAttribute('aria-current');
   });
   if (view === 'settings') syncSettings();
+  if (view === 'batch') {
+    syncBatchChoices();
+    void batchView.refresh();
+  }
   if (view === 'history') {
     try {
       history = await json<Capture[]>('captures');
@@ -503,6 +509,14 @@ async function loadThumbnails() {
   }
 }
 
+function openCapture(item: Capture) {
+  input('source-url').value = item.url;
+  select('capture-theme').value = item.theme;
+  select('capture-mode').value = item.mode;
+  void navigate('capture');
+  setCapture(item);
+}
+
 function renderHistory() {
   const list = el('history-list');
   observeHistory.disconnect();
@@ -531,13 +545,7 @@ function renderHistory() {
     observeHistory.observe(thumbnail);
     details.title = item.url;
     actions.append(
-      action('open', '↗', () => {
-        input('source-url').value = item.url;
-        select('capture-theme').value = item.theme;
-        select('capture-mode').value = item.mode;
-        void navigate('capture');
-        setCapture(item);
-      }),
+      action('open', '↗', () => openCapture(item)),
       action('delete', '×', () =>
         confirmDelete('Capture', async () => {
           await request('captures/' + item.id, 'DELETE');
@@ -963,6 +971,35 @@ el('settings-form').addEventListener('submit', async (event) => {
   } catch (error) {
     notice(failure(error), true);
   }
+});
+
+let batchConfigured = false;
+function syncBatchChoices() {
+  const presetId = batchConfigured ? select('batch-preset').value : settings.defaultPresetId;
+  const defaultBrand =
+    presets.find((preset) => preset.id === presetId)?.edit.brandId ?? settings.defaultBrandId;
+  fillBrands('batch-brand', batchConfigured ? select('batch-brand').value : defaultBrand);
+  fillPresets('batch-preset', presetId ?? undefined);
+  if (!batchConfigured) {
+    select('batch-theme').value = select('capture-theme').value;
+    batchConfigured = initialized;
+  }
+}
+select('batch-preset').addEventListener('change', () => {
+  const brand = presets.find((preset) => preset.id === select('batch-preset').value)?.edit.brandId;
+  if (brand) select('batch-brand').value = brand;
+});
+const batchView = createBatchView({
+  request,
+  readmeOptions: () => readOptions().readme,
+  download: triggerDownload,
+  async exportImage(capture) {
+    const { blob, filename } = await exportImage(capture.id, capture.editor);
+    triggerDownload(blob, filename);
+  },
+  open: openCapture,
+  translate: t,
+  error: (error) => notice(failure(error), true),
 });
 
 async function start() {

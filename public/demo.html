@@ -22,6 +22,9 @@
           <button type="button" data-view="capture" aria-current="page">
             <span aria-hidden="true">◎</span><span data-t="capture">Capture</span>
           </button>
+          <button type="button" data-view="batch">
+            <span aria-hidden="true">▤</span><span data-t="batch">Batch</span>
+          </button>
           <button type="button" data-view="brands">
             <span aria-hidden="true">◇</span><span data-t="brands">Brands</span>
           </button>
@@ -180,7 +183,7 @@
               </div>
               <div class="control-group">
                 <label
-                  ><span data-t="brand">Brand preset</span
+                  ><span data-t="brand">Brand</span
                   ><select id="editor-brand">
                     <option value="" data-t="none">None</option>
                   </select></label
@@ -240,6 +243,56 @@
             </fieldset>
           </details>
         </div>
+      </section>
+      <section id="batch" class="view" hidden aria-labelledby="batch-title">
+        <header class="section-heading">
+          <h1 id="batch-title" data-t="batchCapture">Batch Capture</h1>
+        </header>
+        <form id="batch-form" class="card batch-form">
+          <label class="batch-sources">
+            <span data-t="batchUrls">Public URLs, one per line</span>
+            <textarea
+              id="batch-urls"
+              rows="5"
+              required
+              maxlength="20500"
+              placeholder="https://github.com/owner/repository"
+            ></textarea>
+            <small data-t="batchLimitHint">Up to 10 URLs per batch.</small>
+          </label>
+          <label
+            ><span data-t="brand">Brand</span
+            ><select id="batch-brand"></select
+          ></label>
+          <label
+            ><span data-t="preset">Image preset</span
+            ><select id="batch-preset"></select
+          ></label>
+          <label
+            ><span data-t="captureTheme">Capture theme</span>
+            <select id="batch-theme">
+              <option value="light" data-t="light">Light</option>
+              <option value="dark" data-t="dark">Dark</option>
+            </select>
+          </label>
+          <button type="submit" class="primary" id="batch-start" data-t="batchStart">
+            Start batch
+          </button>
+        </form>
+        <section id="batch-results" hidden aria-labelledby="batch-results-title">
+          <div class="section-heading section-action batch-heading">
+            <div>
+              <h2 id="batch-results-title" data-t="batchResults">Batch results</h2>
+              <p id="batch-summary" role="status" aria-live="polite"></p>
+              <progress id="batch-progress" aria-labelledby="batch-summary"></progress>
+            </div>
+            <div class="result-actions">
+              <button type="button" id="batch-cancel" data-t="batchCancel">Cancel pending</button>
+              <button type="button" id="batch-zip" data-t="batchZip">Download ZIP</button>
+            </div>
+          </div>
+          <div class="items" id="batch-list"></div>
+        </section>
       </section>
       <section id="brands" class="view" hidden aria-labelledby="brands-title">
         <header class="section-heading section-action">

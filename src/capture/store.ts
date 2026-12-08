@@ -210,7 +210,7 @@ export class CaptureStore {
     this.collect();
   }
 
-  private availableEdit(editor: Edit): Edit {
+  availableEdit(editor: Edit): Edit {
     if (!editor.brandId || !this.db.query('SELECT 1 FROM brands WHERE id=?').get(editor.brandId)) {
       return { ...editor, brandId: null, logoId: undefined };
     }
