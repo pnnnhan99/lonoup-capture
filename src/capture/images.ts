@@ -71,7 +71,11 @@ export async function renderImage(
   const image = sharp(original, { limitInputPixels: MAX_PIXELS });
   const { width, height } = await image.metadata();
   const crop = cropGeometry(width, height, config);
-  image.extract(crop);
+  const full = crop.width === width && crop.height === height;
+  if (full && (!logo || config.overlay.opacity === 0) && (preview || config.format === 'png')) {
+    return original;
+  }
+  if (!full) image.extract(crop);
 
   if (logo && config.overlay.opacity > 0) {
     const { position, opacity, size, padding } = config.overlay;

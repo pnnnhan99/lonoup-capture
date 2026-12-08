@@ -18,6 +18,7 @@ import {
   isId,
   number,
   overlay,
+  readmeOptions,
 } from '../capture/schema';
 import { CaptureService } from '../capture/service';
 import { CaptureStore } from '../capture/store';
@@ -270,16 +271,18 @@ async function api(request: Request, path: string) {
   if (resource === 'captures') {
     if (!id && method === 'GET') return json(store.captures());
     if (!id && method === 'POST') {
-      const input = await readJson(request, ['url', 'mode', 'theme']);
+      const input = await readJson(request, ['url', 'mode', 'theme', 'readme']);
       const settings = store.settings();
       const result = await captures.take(
         input.url,
         choice(input.mode, modes, settings.captureMode),
-        choice(input.theme, themes, settings.theme)
+        choice(input.theme, themes, settings.theme),
+        undefined,
+        readmeOptions(input.readme)
       );
       if (result.screenshot.length > MAX_ORIGINAL) throw new CaptureError('page_too_large', 422);
       const { width, height } = await sharp(result.screenshot).metadata();
-      return json(
+      const response = json(
         store.addCapture(
           {
             url: result.url,
@@ -293,6 +296,14 @@ async function api(request: Request, path: string) {
         ),
         201
       );
+      response.headers.set(
+        'Server-Timing',
+        'browser;dur=' +
+          result.timing.browser.toFixed(1) +
+          ', capture;dur=' +
+          result.timing.capture.toFixed(1)
+      );
+      return response;
     }
     if (id && !action && method === 'GET') return json(store.capture(id));
     if (id && !action && method === 'PATCH') {
