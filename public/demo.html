@@ -130,6 +130,18 @@
             <header class="card-header">
               <h2 id="preview-title" data-t="preview">Preview</h2>
               <span id="dimensions" class="dimensions"></span>
+              <button
+                class="edit-icon"
+                id="toggle-editor"
+                type="button"
+                aria-label="Edit image"
+                title="Edit image"
+                aria-controls="advanced-editor"
+                aria-expanded="false"
+                disabled
+              >
+                <span aria-hidden="true">&#9998;</span>
+              </button>
             </header>
             <div class="canvas" id="canvas" aria-busy="false">
               <div class="empty" id="empty-preview">
@@ -143,10 +155,14 @@
               <strong id="preview-name"></strong><span id="preview-mode"></span>
             </footer>
           </section>
-          <details class="card inspector" id="advanced-editor">
-            <summary data-t="edit">Image editor</summary>
+          <section
+            class="card inspector"
+            id="advanced-editor"
+            aria-labelledby="editor-title"
+            hidden
+          >
             <header class="card-header">
-              <h2 data-t="adjustments">Adjustments</h2>
+              <h2 id="editor-title" data-t="adjustments">Adjustments</h2>
               <button type="button" id="reset" class="quiet" data-t="reset" disabled>Reset</button>
             </header>
             <fieldset id="editor-controls" disabled>
@@ -241,7 +257,7 @@
                 <small id="edit-save-status" role="status"></small>
               </div>
             </fieldset>
-          </details>
+          </section>
         </div>
       </section>
       <section id="batch" class="view" hidden aria-labelledby="batch-title">

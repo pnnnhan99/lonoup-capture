@@ -20,6 +20,8 @@ const input = (id: string) => el<HTMLInputElement>(id);
 const select = (id: string) => el<HTMLSelectElement>(id);
 const preview = el<HTMLImageElement>('preview-image');
 const editor = el<HTMLFieldSetElement>('editor-controls');
+const editorPanel = el('advanced-editor');
+const editorToggle = el<HTMLButtonElement>('toggle-editor');
 const brandDialog = el<HTMLDialogElement>('brand-dialog');
 const deleteDialog = el<HTMLDialogElement>('delete-dialog');
 const defaults: Overlay = { position: 'bottom-right', size: 0.18, opacity: 1, padding: 0.04 };
@@ -120,6 +122,8 @@ function fillLogos(logoId?: string) {
 function localize() {
   document.documentElement.lang = settings.language;
   document.documentElement.dataset.appearance = settings.appearance;
+  editorToggle.title = t('edit');
+  editorToggle.setAttribute('aria-label', editorToggle.title);
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((node) => {
     node.textContent = t(node.dataset.t!);
   });
@@ -217,6 +221,16 @@ function applyEdit(value: Edit) {
   schedulePreview();
 }
 
+function setEditorOpen(open: boolean) {
+  editorPanel.hidden = !open;
+  editorToggle.setAttribute('aria-expanded', String(open));
+}
+
+editorToggle.addEventListener('click', () => {
+  setEditorOpen(editorPanel.hidden);
+  if (!editorPanel.hidden) el('editor-title').scrollIntoView({ block: 'nearest' });
+});
+
 function setCapture(capture: Capture, preset?: Preset, render = true) {
   current = capture;
   activePreset = preset;
@@ -224,6 +238,7 @@ function setCapture(capture: Capture, preset?: Preset, render = true) {
   el('result-actions').hidden = false;
   el('capture-again').hidden = !lastCapture;
   editor.disabled = false;
+  editorToggle.disabled = false;
   el<HTMLButtonElement>('reset').disabled = false;
   el('preview-caption').hidden = false;
   el('preview-name').textContent = capture.title;
@@ -556,6 +571,8 @@ function renderHistory() {
           el('result-actions').hidden = true;
           previewVersion++;
           editor.disabled = true;
+          setEditorOpen(false);
+          editorToggle.disabled = true;
           el<HTMLButtonElement>('reset').disabled = true;
           el('empty-preview').hidden = false;
           el('preview-caption').hidden = true;
