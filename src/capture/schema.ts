@@ -35,15 +35,22 @@ export const positions = [
   'center',
   'bottom-left',
   'bottom-right',
+  'custom',
 ] as const;
 export function overlay(value: unknown, defaults = defaultOverlay) {
   const input =
-    value === undefined ? {} : fields(value, ['position', 'size', 'opacity', 'padding']);
+    value === undefined ? {} : fields(value, ['position', 'size', 'opacity', 'padding', 'x', 'y']);
   return {
     position: choice(input.position, positions, defaults.position),
     size: number(input.size, 0.05, 0.6, defaults.size),
     opacity: number(input.opacity, 0, 1, defaults.opacity),
     padding: number(input.padding, 0, 0.2, defaults.padding),
+    ...(input.x !== undefined || defaults.x !== undefined
+      ? { x: number(input.x, 0, 1, defaults.x ?? 0.5) }
+      : {}),
+    ...(input.y !== undefined || defaults.y !== undefined
+      ? { y: number(input.y, 0, 1, defaults.y ?? 0.5) }
+      : {}),
   };
 }
 
@@ -52,6 +59,8 @@ export type Overlay = {
   size: number;
   opacity: number;
   padding: number;
+  x?: number;
+  y?: number;
 };
 export const defaultOverlay: Overlay = {
   position: 'bottom-right',
@@ -62,14 +71,31 @@ export const defaultOverlay: Overlay = {
 
 export const ratios = ['original', '1:1', '4:3', '4:5', '16:9', '9:16'] as const;
 export const formats = ['png', 'jpeg', 'webp'] as const;
-export function edit(value: unknown, defaults = defaultOverlay) {
-  const input = fields(value, ['ratio', 'zoom', 'x', 'y', 'overlay', 'brandId', 'format']);
-  const brandId = input.brandId ?? null;
-  if (brandId !== null && (typeof brandId !== 'string' || !isId(brandId))) {
-    throw new CaptureError('invalid_fields', 400);
-  }
+export const editKeys = [
+  'ratio',
+  'zoom',
+  'x',
+  'y',
+  'overlay',
+  'brandId',
+  'logoId',
+  'format',
+] as const;
+
+export function optionalId(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || !isId(value)) throw new CaptureError('invalid_fields', 400);
+  return value;
+}
+
+export function edit(value: unknown, defaults = defaultOverlay): Edit {
+  const input = fields(value, editKeys);
+  const brandId = optionalId(input.brandId);
+  const logoId = optionalId(input.logoId);
+  if (logoId && !brandId) throw new CaptureError('invalid_fields', 400);
   return {
     brandId,
+    ...(logoId ? { logoId } : {}),
     ratio: choice(input.ratio, ratios, 'original'),
     zoom: number(input.zoom, 1, 4, 1),
     x: number(input.x, 0, 1, 0.5),
@@ -83,7 +109,24 @@ export function isId(value: string) {
   return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 }
 
-export type Edit = ReturnType<typeof edit>;
+export type Edit = {
+  brandId: string | null;
+  logoId?: string;
+  ratio: (typeof ratios)[number];
+  zoom: number;
+  x: number;
+  y: number;
+  overlay: Overlay;
+  format: (typeof formats)[number];
+};
+
+export type RatioOverlays = Partial<Record<Edit['ratio'], Overlay>>;
+
+export function ratioOverlays(value: unknown): RatioOverlays {
+  return Object.fromEntries(
+    Object.entries(fields(value, ratios)).map(([ratio, rule]) => [ratio, overlay(rule)])
+  );
+}
 
 export function readmeOptions(value: unknown) {
   const input =
