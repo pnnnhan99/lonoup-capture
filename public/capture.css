@@ -214,10 +214,9 @@ main {
 }
 .capture-form {
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) auto minmax(140px, 0.36fr) minmax(
-      110px,
-      0.24fr
-    ) auto auto;
+  grid-template-columns:
+    minmax(200px, 1fr) auto minmax(140px, 0.36fr) minmax(110px, 0.24fr)
+    auto auto;
   align-items: end;
   gap: 14px;
   padding: 15px 17px;
@@ -651,5 +650,52 @@ dialog p {
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
+  }
+}
+
+.batch-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 14px;
+  padding: 16px;
+  margin-bottom: 22px;
+}
+.batch-sources {
+  grid-column: 1 / -1;
+}
+textarea {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 10px;
+  font: inherit;
+  font-weight: 450;
+  resize: vertical;
+  width: 100%;
+}
+textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.batch-heading .result-actions {
+  margin-bottom: 0;
+}
+#batch-results progress {
+  accent-color: var(--focus);
+  width: min(240px, 100%);
+}
+#batch-list .identity {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#batch-list [data-state='failed'] p,
+#batch-list [data-state='invalid'] p {
+  color: var(--error);
+}
+@media (max-width: 650px) {
+  .batch-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

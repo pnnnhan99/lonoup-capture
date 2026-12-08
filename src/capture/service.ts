@@ -144,8 +144,12 @@ export class CaptureService extends EnhancedScreenshotService {
     }
   }
 
-  override async close() {
+  async waitForIdle() {
     await this.idle;
+  }
+
+  override async close() {
+    await this.waitForIdle();
     await super.close();
   }
 

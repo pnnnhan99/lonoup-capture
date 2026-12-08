@@ -8,6 +8,8 @@ import { publicAddress, repositoryUrl, targetUrl } from '../src/capture/input';
 import { controlNetwork, resolvePublic } from '../src/capture/network';
 import { cropGeometry, normalizeLogo, renderImage } from '../src/capture/images';
 import { defaultOverlay, edit, formats, ratios } from '../src/capture/schema';
+import { BatchQueue } from '../src/capture/batch';
+import { readmeOptions } from '../src/capture/schema';
 import { readmeClip } from '../src/capture/service';
 import { CaptureStore } from '../src/capture/store';
 
@@ -185,4 +187,54 @@ test('SQLite store persists logo, defaults and edits and collects owned files', 
     store.close();
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('batch queues one capture at a time, deduplicates, cancels pending and retries failures', async () => {
+  type Capture = ReturnType<CaptureStore['capture']>;
+  const pending = Promise.withResolvers<Capture>();
+  const retry = Promise.withResolvers<Capture>();
+  const third = Promise.withResolvers<Capture>();
+  const visited: string[] = [];
+  const queue = new BatchQueue((url) => {
+    visited.push(url);
+    return [pending, retry, third][visited.length - 1]!.promise;
+  });
+  const config = {
+    mode: 'auto',
+    theme: 'light',
+    readme: readmeOptions({}),
+    edit: edit({}),
+  } as const;
+  expect(() => queue.start(Array(11).fill('https://example.com/'), config)).toThrow('batch_limit');
+  const repo = 'https://github.com/octocat/Spoon-Knife';
+  const batch = queue.start(
+    [
+      repo,
+      repo.toLowerCase() + '/blob/main/README.md',
+      'http://127.0.0.1/',
+      'https://example.com/',
+    ],
+    config
+  );
+  expect(batch.duplicates).toBe(1);
+  expect(batch.items.map((item) => item.state)).toEqual(['running', 'invalid', 'pending']);
+  expect(visited).toEqual([repo]);
+  expect(() => queue.start([repo], config)).toThrow('batch_busy');
+  queue.cancel(batch.id);
+  pending.reject(new Error('Synthetic capture failure'));
+  await Bun.sleep(0);
+  expect(batch.active).toBe(false);
+  expect(batch.items.map((item) => item.state)).toEqual(['failed', 'invalid', 'cancelled']);
+  expect(() => queue.retry(batch.id, 2)).toThrow('batch_retry_unavailable');
+  queue.retry(batch.id, 0);
+  expect(batch.items[0]?.state).toBe('running');
+  retry.resolve({ id: 'fixture' } as Capture);
+  await Bun.sleep(0);
+  expect(batch.items[0]?.state).toBe('complete');
+  expect(visited).toEqual([repo, repo]);
+  const sequential = queue.start([repo], config);
+  third.resolve({ id: 'fixture2' } as Capture);
+  await Bun.sleep(0);
+  expect(sequential.items[0]?.capture?.id).toBe('fixture2');
+  await queue.close();
 });
