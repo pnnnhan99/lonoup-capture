@@ -1,41 +1,32 @@
+/* LonoUp Capture theme: aligned with Social, Studio and Device Farm.
+   Keep semantic colors here; capture-image theme remains independent of UI appearance.
+   Canonical brand: #043c29 / #007e42 / #02ac3e. */
 :root {
-  color-scheme: light;
-  --bg: #f5f7f5;
-  --surface: #fff;
-  --canvas: #ebf0ec;
-  --ink: #14241c;
-  --muted: #52645a;
-  --border: #d9e2db;
+  color-scheme: light dark;
   --brand: #043c29;
   --accent: #02ac3e;
-  --action: #087739;
-  --selected: #e4f5e9;
-  --selected-ink: #075932;
-  --error: #9b241f;
-  --error-bg: #fff1ef;
-  --focus: #087739;
+  --action: #007e42;
+  --action-hover: #043c29;
+  --on-action: #ffffff;
+  --bg: light-dark(#f4f4f5, #121212);
+  --surface: light-dark(#ffffff, #262626);
+  --header: light-dark(#ffffff, #242424);
+  --canvas: light-dark(#f4f4f5, #3a3a3a);
+  --ink: light-dark(#18181b, #f4f4f5);
+  --muted: light-dark(#71717a, #a1a1aa);
+  --border: light-dark(#e4e4e7, #525252);
+  --hover: light-dark(#f0f0f1, #333333);
+  --selected: light-dark(#e3f6e8, #17382b);
+  --selected-ink: light-dark(#126139, #86efac);
+  --link: light-dark(#007e42, #02ac3e);
+  --error: light-dark(#a11925, #fca5a5);
+  --error-bg: light-dark(#ffedeb, #432025);
+  --focus: light-dark(#007e42, #02ac3e);
+  --shadow: 0 1px 3px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 18%));
 }
-:root[data-appearance='dark'] {
-  color-scheme: dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root[data-appearance='system'] {
-    color-scheme: dark;
-  }
-}
-:root {
-  --bg: light-dark(#f5f7f5, #121916);
-  --surface: light-dark(#fff, #1a241e);
-  --canvas: light-dark(#ebf0ec, #101713);
-  --ink: light-dark(#14241c, #e9f4eb);
-  --muted: light-dark(#52645a, #afc1b4);
-  --border: light-dark(#d9e2db, #38463d);
-  --selected: light-dark(#e4f5e9, #163b27);
-  --selected-ink: light-dark(#075932, #a1efb7);
-  --error: light-dark(#9b241f, #ffc1b8);
-  --error-bg: light-dark(#fff1ef, #442523);
-  --focus: light-dark(#087739, #72df90);
-}
+:root[data-appearance='light'] { color-scheme: light; }
+:root[data-appearance='dark'] { color-scheme: dark; }
+
 * {
   box-sizing: border-box;
 }
@@ -47,7 +38,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    15px/1.5 'Segoe UI',
+    0.9375rem/1.5 'Segoe UI',
     system-ui,
     sans-serif;
 }
@@ -63,7 +54,7 @@ select {
 button,
 input:not([type='range']),
 select {
-  min-height: 42px;
+  min-height: 44px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -84,6 +75,7 @@ button:disabled {
 }
 button:not(:disabled):hover {
   border-color: var(--focus);
+  background: var(--hover);
 }
 button:focus-visible,
 a:focus-visible,
@@ -92,19 +84,20 @@ select:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
-.primary,
-.primary:not(:disabled):hover {
+.primary {
   background: var(--action);
-  color: white;
-  border-color: transparent;
+  color: var(--on-action);
+  border-color: var(--action);
 }
 .primary:not(:disabled):hover {
-  background: var(--brand);
+  background: var(--action-hover);
+  color: var(--on-action);
+  border-color: var(--action-hover);
 }
 .quiet {
   background: transparent;
   border-color: transparent;
-  color: var(--selected-ink);
+  color: var(--link);
   min-height: 32px;
 }
 .danger {
@@ -112,10 +105,10 @@ select:focus-visible {
   color: var(--error);
 }
 a {
-  color: var(--selected-ink);
+  color: var(--link);
 }
 .topbar {
-  background: var(--surface);
+  background: var(--header);
   border-bottom: 1px solid var(--border);
 }
 .top-inner {
@@ -146,7 +139,7 @@ a {
   height: 34px;
   display: grid;
   place-items: center;
-  background: var(--brand);
+  background: var(--action);
   border-radius: 9px;
 }
 .mark i {
@@ -176,6 +169,7 @@ nav button {
 nav button[aria-current] {
   color: var(--selected-ink);
   background: var(--selected);
+  box-shadow: inset 0 -2px var(--action);
 }
 nav button span:first-child {
   font-size: 18px;
@@ -211,6 +205,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 13px;
+  box-shadow: var(--shadow);
 }
 .capture-form {
   display: grid;
@@ -242,7 +237,7 @@ input[type='file'] {
 input[type='range'] {
   width: 100%;
   margin: 3px 0 0;
-  accent-color: var(--focus);
+  accent-color: var(--action);
   min-height: 20px;
 }
 small {
@@ -548,7 +543,7 @@ dialog {
   color: var(--ink);
 }
 dialog::backdrop {
-  background: #0a1610a0;
+  background: rgb(0 0 0 / 70%);
 }
 dialog form {
   display: grid;
@@ -701,3 +696,15 @@ textarea:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Shared component states across all Capture screens. */
+input:not([type='range']):hover,
+select:hover {
+  border-color: var(--focus);
+}
+input:not([type='range']):disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
