@@ -10,7 +10,7 @@ import {
 import { resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CaptureError, type Mode, type Theme } from './input';
-import { defaultOverlay, edit, isId, type Edit, type Overlay } from './schema';
+import { defaultOverlay, edit, isId, type Edit, type Overlay, type RatioOverlays } from './schema';
 
 const MAX_CAPTURES = 60;
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
@@ -23,10 +23,13 @@ export const initialSettings = {
   captureMode: 'auto' as Mode,
   defaultBrandId: null as string | null,
   defaultEdit: null as Edit | null,
+  defaultPresetId: null as string | null,
 };
 
 type Settings = typeof initialSettings;
 type BrandRow = { id: string; name: string; logo: string; rules: string };
+type PresetRow = { id: string; name: string; config: string; overlays: string };
+type LogoRow = { id: string; name: string };
 type CaptureRow = {
   id: string;
   url: string;
@@ -49,13 +52,13 @@ export class CaptureStore {
     this.assets = join(root, 'assets');
     mkdirSync(this.assets, { recursive: true, mode: 0o700 });
     this.db = new Database(join(root, 'capture.sqlite'), { create: true, strict: true });
-    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000;');
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON;');
     this.db
       .transaction(() => {
         const { user_version } = this.db
           .query<{ user_version: number }, []>('PRAGMA user_version')
           .get()!;
-        if (user_version > 1) {
+        if (user_version > 2) {
           throw new Error('This data directory requires a newer version of LonoUp Capture');
         }
         this.db.exec(
@@ -63,7 +66,10 @@ export class CaptureStore {
             'CREATE TABLE IF NOT EXISTS brands (id TEXT PRIMARY KEY, name TEXT NOT NULL, logo TEXT NOT NULL, rules TEXT NOT NULL);' +
             'CREATE TABLE IF NOT EXISTS captures (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT NOT NULL, mode TEXT NOT NULL, theme TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes INTEGER NOT NULL, createdAt TEXT NOT NULL, editor TEXT NOT NULL);' +
             'CREATE INDEX IF NOT EXISTS capture_order ON captures(createdAt DESC);' +
-            'PRAGMA user_version=1;'
+            'CREATE TABLE IF NOT EXISTS presets (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, config TEXT NOT NULL, overlays TEXT NOT NULL);' +
+            'CREATE TABLE IF NOT EXISTS brand_logos (id TEXT PRIMARY KEY, brand TEXT NOT NULL REFERENCES brands(id) ON DELETE CASCADE, name TEXT NOT NULL);' +
+            'CREATE INDEX IF NOT EXISTS brand_logo_owner ON brand_logos(brand);' +
+            'PRAGMA user_version=2;'
         );
       })
       .immediate();
@@ -84,6 +90,7 @@ export class CaptureStore {
       .transaction(() => {
         const settings = { ...this.settings(), ...values };
         if (settings.defaultBrandId) this.brandRow(settings.defaultBrandId);
+        if (settings.defaultPresetId) this.preset(settings.defaultPresetId);
         this.db.run('INSERT OR REPLACE INTO settings VALUES (1, ?)', [JSON.stringify(settings)]);
         return settings;
       })
@@ -102,6 +109,9 @@ export class CaptureStore {
       name: row.name,
       overlay: JSON.parse(row.rules) as Overlay,
       logoUrl: '/api/v1/brands/' + row.id + '/logo?v=' + row.logo,
+      logos: this.db
+        .query<LogoRow, [string]>('SELECT id,name FROM brand_logos WHERE brand=? ORDER BY rowid')
+        .all(row.id),
     };
   }
 
@@ -169,15 +179,125 @@ export class CaptureStore {
     this.collect();
   }
 
-  logo(id: string): Buffer {
-    return this.read(this.brandRow(id).logo);
+  logoAsset(brandId: string, logoId?: string) {
+    if (!logoId) return this.brandRow(brandId).logo;
+    if (!this.db.query('SELECT 1 FROM brand_logos WHERE brand=? AND id=?').get(brandId, logoId)) {
+      throw new CaptureError('logo_missing', 404);
+    }
+    return logoId;
+  }
+
+  logo(id: string, logoId?: string): Buffer {
+    return this.read(this.logoAsset(id, logoId));
+  }
+
+  addLogo(brandId: string, name: string, bytes: Buffer) {
+    this.db
+      .transaction(() => {
+        const brand = this.brand(brandId);
+        if (brand.logos.length >= 4) throw new CaptureError('logo_limit', 422);
+        const id = randomUUID();
+        this.write(id, bytes);
+        this.db.run('INSERT INTO brand_logos VALUES (?, ?, ?)', [id, brandId, name]);
+      })
+      .immediate();
+    return this.brand(brandId);
+  }
+
+  deleteLogo(brandId: string, logoId: string) {
+    this.logoAsset(brandId, logoId);
+    this.db.run('DELETE FROM brand_logos WHERE brand=? AND id=?', [brandId, logoId]);
+    this.collect();
+  }
+
+  private availableEdit(editor: Edit): Edit {
+    if (!editor.brandId || !this.db.query('SELECT 1 FROM brands WHERE id=?').get(editor.brandId)) {
+      return { ...editor, brandId: null, logoId: undefined };
+    }
+    if (
+      editor.logoId &&
+      !this.db
+        .query('SELECT 1 FROM brand_logos WHERE brand=? AND id=?')
+        .get(editor.brandId, editor.logoId)
+    ) {
+      return { ...editor, logoId: undefined };
+    }
+    return editor;
+  }
+
+  private presetView(row: PresetRow) {
+    return {
+      id: row.id,
+      name: row.name,
+      edit: this.availableEdit(JSON.parse(row.config) as Edit),
+      overlays: JSON.parse(row.overlays) as RatioOverlays,
+    };
+  }
+
+  preset(id: string) {
+    const row = this.db.query<PresetRow, [string]>('SELECT * FROM presets WHERE id=?').get(id);
+    if (!row) throw new CaptureError('preset_missing', 404);
+    return this.presetView(row);
+  }
+
+  presets() {
+    return this.db
+      .query<PresetRow, []>('SELECT * FROM presets ORDER BY name,id')
+      .all()
+      .map((row) => this.presetView(row));
+  }
+
+  savePreset(id: string | undefined, name: string, config: Edit, rules: RatioOverlays) {
+    const key = id ?? randomUUID();
+    this.db
+      .transaction(() => {
+        if (id) this.preset(id);
+        else if (this.db.query<PresetRow, []>('SELECT id FROM presets LIMIT 1 OFFSET 39').get()) {
+          throw new CaptureError('preset_limit', 422);
+        }
+        if (this.db.query('SELECT 1 FROM presets WHERE name=? AND id<>?').get(name, key)) {
+          throw new CaptureError('preset_name_taken', 409);
+        }
+        this.db.run('INSERT OR REPLACE INTO presets VALUES (?, ?, ?, ?)', [
+          key,
+          name,
+          JSON.stringify(config),
+          JSON.stringify(rules),
+        ]);
+      })
+      .immediate();
+    return this.preset(key);
+  }
+
+  deletePreset(id: string) {
+    this.db
+      .transaction(() => {
+        this.preset(id);
+        if (this.settings().defaultPresetId === id) this.updateSettings({ defaultPresetId: null });
+        this.db.run('DELETE FROM presets WHERE id=?', [id]);
+      })
+      .immediate();
+  }
+
+  initialEdit(brandChoice?: string | null, presetChoice?: string | null) {
+    const { defaultBrandId, defaultEdit, defaultPresetId } = this.settings();
+    const presetId = presetChoice === undefined ? defaultPresetId : presetChoice;
+    const preset = presetId ? this.preset(presetId) : null;
+    const base = preset?.edit ?? defaultEdit ?? edit({});
+    const brandId =
+      brandChoice === undefined ? (preset?.edit.brandId ?? defaultBrandId) : brandChoice;
+    const rules = brandId ? this.brand(brandId).overlay : defaultOverlay;
+    const sameBrand = base.brandId === brandId;
+    return this.availableEdit({
+      ...base,
+      brandId,
+      logoId: sameBrand ? base.logoId : undefined,
+      overlay: sameBrand ? (preset?.overlays[base.ratio] ?? base.overlay) : rules,
+    });
   }
 
   private captureView(row: CaptureRow) {
-    const editor = JSON.parse(row.editor) as Edit;
-    if (editor.brandId && !this.db.query('SELECT 1 FROM brands WHERE id=?').get(editor.brandId)) {
-      editor.brandId = null;
-    }
+    const editor = this.availableEdit(JSON.parse(row.editor) as Edit);
     return { ...row, editor, originalUrl: '/api/v1/captures/' + row.id + '/original' };
   }
 
@@ -200,18 +320,13 @@ export class CaptureStore {
 
   addCapture(
     details: Pick<CaptureRow, 'url' | 'title' | 'mode' | 'theme' | 'width' | 'height'>,
-    original: Buffer
+    original: Buffer,
+    config?: Edit
   ) {
     const id = randomUUID();
     this.db
       .transaction(() => {
-        const { defaultBrandId: brandId, defaultEdit } = this.settings();
-        const rules = brandId ? this.brand(brandId).overlay : defaultOverlay;
-        const editor = {
-          ...(defaultEdit ?? edit({})),
-          brandId,
-          overlay: defaultEdit && defaultEdit.brandId === brandId ? defaultEdit.overlay : rules,
-        };
+        const editor = this.availableEdit(config ?? this.initialEdit());
         this.write(id, original);
         this.db.run('INSERT INTO captures VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
           id,
@@ -278,7 +393,7 @@ export class CaptureStore {
         const owned = new Set(
           this.db
             .query<{ id: string }, []>(
-              'SELECT id FROM captures UNION SELECT logo AS id FROM brands'
+              'SELECT id FROM captures UNION SELECT logo AS id FROM brands UNION SELECT id FROM brand_logos'
             )
             .all()
             .map((row) => row.id)

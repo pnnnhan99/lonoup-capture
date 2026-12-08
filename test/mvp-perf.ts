@@ -45,8 +45,9 @@ try {
         (r) => r.ok,
         () => false
       )
-    )
+    ) {
       break;
+    }
     await Bun.sleep(100);
   }
   let id = '';

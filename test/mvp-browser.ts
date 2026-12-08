@@ -129,6 +129,7 @@ try {
     'default logo changed image pixels'
   );
 
+  await page.click('#advanced-editor > summary');
   await page.select('#ratio', '1:1');
   await page.select('#logo-position', 'top-left');
   await page.evaluate(() => {

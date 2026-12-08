@@ -80,3 +80,22 @@ export function repositoryUrl(url: URL): URL | null {
   }
   return new URL('https://github.com/' + owner + '/' + repo);
 }
+
+export function captureFilename(
+  capture: { id: string; url: string; mode: string; theme: string },
+  format: string
+) {
+  const url = new URL(capture.url);
+  const repo = repositoryUrl(url);
+  const source = repo ? repo.pathname.slice(1).replace('/', '-') : url.hostname;
+  const slug = source
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^[._-]+/, '')
+    .slice(0, 100);
+  return (
+    [slug || 'capture', capture.mode, capture.theme, capture.id.slice(0, 8)].join('-') +
+    '.' +
+    (format === 'jpeg' ? 'jpg' : format)
+  );
+}

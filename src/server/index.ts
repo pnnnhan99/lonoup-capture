@@ -1,7 +1,7 @@
 import homepage from '../../public/demo.html';
 import sharp from 'sharp';
 import { DEVICE_PRESETS, getDevice } from '../core/devices';
-import { CaptureError, modes, themes } from '../capture/input';
+import { CaptureError, captureFilename, modes, themes } from '../capture/input';
 import {
   cropGeometry,
   MAX_ORIGINAL,
@@ -13,12 +13,16 @@ import {
   choice,
   defaultOverlay,
   edit,
+  editKeys,
+  optionalId,
+  ratioOverlays,
   fields,
   formats,
   isId,
   number,
   overlay,
   readmeOptions,
+  type Edit,
 } from '../capture/schema';
 import { CaptureService } from '../capture/service';
 import { CaptureStore } from '../capture/store';
@@ -94,7 +98,7 @@ async function readUpload(request: Request) {
   return imageJob(() => normalizeLogo(bytes));
 }
 
-async function readNewBrand(request: Request) {
+async function readNamedLogo(request: Request) {
   if (!request.headers.get('content-type')?.startsWith('multipart/form-data;')) {
     throw new CaptureError('invalid_fields', 415);
   }
@@ -113,24 +117,56 @@ async function readNewBrand(request: Request) {
   if (!(file instanceof File)) throw new CaptureError('invalid_logo', 422);
   if (file.size > MAX_UPLOAD) throw new CaptureError('upload_too_large', 413);
   const logo = await imageJob(async () => normalizeLogo(new Uint8Array(await file.arrayBuffer())));
-  return store.createBrand(brandName, logo, defaultOverlay);
+  return { name: brandName, logo };
+}
+
+function validatedEdit(input: Record<string, unknown>) {
+  const brandId = optionalId(input.brandId);
+  const config = edit(input, brandId ? store.brand(brandId).overlay : defaultOverlay);
+  if (brandId) store.logoAsset(brandId, config.logoId);
+  return config;
 }
 
 async function readCaptureEdit(request: Request) {
-  const input = await readJson(request, [
-    'ratio',
-    'zoom',
-    'x',
-    'y',
-    'overlay',
-    'brandId',
-    'format',
-  ]);
-  return edit(
-    input,
-    typeof input.brandId === 'string' && isId(input.brandId)
-      ? store.brand(input.brandId).overlay
-      : defaultOverlay
+  return validatedEdit(await readJson(request, editKeys));
+}
+
+const images = new Map<string, Buffer>();
+let cachedBytes = 0;
+function cachedImage(key: string, render: () => Promise<Buffer>) {
+  const existing = images.get(key);
+  if (existing) {
+    images.delete(key);
+    images.set(key, existing);
+    return Promise.resolve(existing);
+  }
+  return imageJob(async () => {
+    const bytes = await render();
+    if (bytes.length <= 4 * 1024 * 1024 && !images.has(key)) {
+      images.set(key, bytes);
+      cachedBytes += bytes.length;
+      while (images.size > 64 || cachedBytes > 8 * 1024 * 1024) {
+        const oldest = images.keys().next().value!;
+        cachedBytes -= images.get(oldest)!.length;
+        images.delete(oldest);
+      }
+    }
+    return bytes;
+  });
+}
+
+function renderedCapture(id: string, config: Edit, preview = false) {
+  store.capture(id);
+  const logo = config.brandId ? store.logoAsset(config.brandId, config.logoId) : null;
+  const { brandId: _brandId, logoId: _logoId, ...visual } = config;
+  const key = JSON.stringify([id, logo, { ...visual, format: preview ? 'png' : config.format }]);
+  return cachedImage(key, () =>
+    renderImage(
+      store.original(id),
+      config.brandId ? store.logo(config.brandId, config.logoId) : null,
+      config,
+      preview
+    )
   );
 }
 
@@ -207,11 +243,16 @@ async function api(request: Request, path: string) {
   }
   const prefix = '/api/v1/';
   if (!path.startsWith(prefix)) throw new CaptureError('not_found', 404);
-  const [resource, id, action, extra] = path.slice(prefix.length).split('/');
-  if (extra !== undefined || (id !== undefined && !isId(id))) {
+  const [resource, id, action, extra, tail] = path.slice(prefix.length).split('/');
+  if (
+    tail !== undefined ||
+    (extra !== undefined && (resource !== 'brands' || action !== 'logos' || !isId(extra))) ||
+    (id !== undefined && !isId(id))
+  ) {
     throw new CaptureError('not_found', 404);
   }
 
+  if (resource === 'defaults' && !id && method === 'GET') return json(store.initialEdit());
   if (resource === 'settings' && !id) {
     if (method === 'GET') return json(store.settings());
     if (method === 'PATCH') {
@@ -222,6 +263,7 @@ async function api(request: Request, path: string) {
         'captureMode',
         'defaultBrandId',
         'defaultEdit',
+        'defaultPresetId',
       ]);
       const current = store.settings();
       const brand =
@@ -236,21 +278,37 @@ async function api(request: Request, path: string) {
           theme: choice(input.theme, themes, current.theme),
           captureMode: choice(input.captureMode, modes, current.captureMode),
           defaultBrandId: brand,
+          defaultPresetId:
+            input.defaultPresetId === undefined
+              ? current.defaultPresetId
+              : optionalId(input.defaultPresetId),
           defaultEdit:
             input.defaultEdit === undefined
               ? current.defaultEdit
               : input.defaultEdit === null
                 ? null
-                : { ...edit(input.defaultEdit), brandId: brand },
+                : validatedEdit({ ...fields(input.defaultEdit, editKeys), brandId: brand }),
         })
       );
     }
   }
   if (resource === 'brands') {
     if (!id && method === 'GET') return json(store.brands());
-    if (!id && method === 'POST') return json(await readNewBrand(request), 201);
+    if (!id && method === 'POST') {
+      const { name, logo } = await readNamedLogo(request);
+      return json(store.createBrand(name, logo, defaultOverlay), 201);
+    }
     if (id && action === 'logo' && method === 'GET') return image(store.logo(id));
-    if (id && action === 'logos' && method === 'POST') {
+    if (id && action === 'logo-library' && method === 'POST') {
+      const { name, logo } = await readNamedLogo(request);
+      return json(store.addLogo(id, name, logo), 201);
+    }
+    if (id && action === 'logos' && extra && method === 'GET') return image(store.logo(id, extra));
+    if (id && action === 'logos' && extra && method === 'DELETE') {
+      store.deleteLogo(id, extra);
+      return deleted();
+    }
+    if (id && action === 'logos' && !extra && method === 'POST') {
       return json(store.updateBrand(id, { logo: await readUpload(request) }));
     }
     if (id && !action && method === 'PATCH') {
@@ -268,11 +326,39 @@ async function api(request: Request, path: string) {
       return deleted();
     }
   }
+  if (resource === 'presets' && !action) {
+    if (method === 'GET') return json(id ? store.preset(id) : store.presets());
+    if ((!id && method === 'POST') || (id && method === 'PATCH')) {
+      const input = await readJson(request, ['name', 'edit', 'overlays']);
+      const config = validatedEdit(fields(input.edit, editKeys));
+      const rules = input.overlays === undefined ? {} : ratioOverlays(input.overlays);
+      return json(store.savePreset(id, name(input.name), config, rules), id ? 200 : 201);
+    }
+    if (id && method === 'DELETE') {
+      store.deletePreset(id);
+      return deleted();
+    }
+  }
   if (resource === 'captures') {
     if (!id && method === 'GET') return json(store.captures());
     if (!id && method === 'POST') {
-      const input = await readJson(request, ['url', 'mode', 'theme', 'readme']);
+      const input = await readJson(request, [
+        'url',
+        'mode',
+        'theme',
+        'readme',
+        'brandId',
+        'presetId',
+        'edit',
+      ]);
       const settings = store.settings();
+      const config =
+        input.edit === undefined
+          ? store.initialEdit(
+              input.brandId === undefined ? undefined : optionalId(input.brandId),
+              input.presetId === undefined ? undefined : optionalId(input.presetId)
+            )
+          : validatedEdit(fields(input.edit, editKeys));
       const result = await captures.take(
         input.url,
         choice(input.mode, modes, settings.captureMode),
@@ -292,7 +378,8 @@ async function api(request: Request, path: string) {
             height,
             title: (result.title || result.url).slice(0, 250),
           },
-          result.screenshot
+          result.screenshot,
+          config
         ),
         201
       );
@@ -318,25 +405,28 @@ async function api(request: Request, path: string) {
       return deleted();
     }
     if (id && action === 'original' && method === 'GET') return image(store.original(id));
+    if (id && action === 'thumbnail' && method === 'GET') {
+      store.capture(id);
+      return image(
+        await cachedImage('thumb:' + id, () =>
+          sharp(store.original(id))
+            .resize(160, 100, { fit: 'cover', position: 'attention' })
+            .webp({ quality: 75 })
+            .toBuffer()
+        ),
+        'webp'
+      );
+    }
     if (id && (action === 'preview' || action === 'export') && method === 'POST') {
       const config = await readCaptureEdit(request);
       const preview = action === 'preview';
-      return imageJob(async () => {
-        const bytes = await renderImage(
-          store.original(id),
-          config.brandId ? store.logo(config.brandId) : null,
-          config,
-          preview
-        );
-        if (!preview) store.saveEdit(id, config);
-        return image(
-          bytes,
-          preview ? 'png' : config.format,
-          preview
-            ? undefined
-            : 'capture-' + id.slice(0, 8) + '.' + (config.format === 'jpeg' ? 'jpg' : config.format)
-        );
-      });
+      const bytes = await renderedCapture(id, config, preview);
+      if (!preview) store.saveEdit(id, config);
+      return image(
+        bytes,
+        preview ? 'png' : config.format,
+        preview ? undefined : captureFilename(store.capture(id), config.format)
+      );
     }
   }
   throw new CaptureError('not_found', 404);

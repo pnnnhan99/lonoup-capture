@@ -38,7 +38,7 @@
       <div id="status" class="status" role="status" aria-live="polite" hidden></div>
       <section id="capture" class="view" aria-labelledby="capture-title">
         <header class="section-heading">
-          <h1 id="capture-title" data-t="workspace">Capture workspace</h1>
+          <h1 id="capture-title" data-t="workspace">Quick Capture</h1>
           <p data-t="workspaceIntro">
             Turn a GitHub README or public webpage into a branded image.
           </p>
@@ -53,6 +53,7 @@
               maxlength="2048"
               placeholder="https://github.com/owner/repository"
           /></label>
+          <button id="paste-url" type="button" data-t="pasteUrl">Paste URL</button>
           <label
             ><span data-t="captureMode">Capture mode</span
             ><select id="capture-mode">
@@ -73,10 +74,53 @@
           <button type="submit" class="primary" id="capture-button">
             <span id="capture-icon" aria-hidden="true">◎</span><span data-t="capture">Capture</span>
           </button>
+          <button type="submit" class="primary" id="capture-download" data-t="captureDownload">
+            Capture &amp; download
+          </button>
+          <details class="readme-options" id="readme-options">
+            <summary data-t="readmeOptions">README framing</summary>
+            <div class="readme-grid">
+              <label
+                ><span data-t="captureHeight">Maximum height (px)</span
+                ><input
+                  id="readme-height"
+                  type="number"
+                  min="64"
+                  max="10000"
+                  value="10000"
+                  required
+              /></label>
+              <label
+                ><span data-t="topOffset">Top offset (px)</span
+                ><input id="readme-top" type="number" min="-512" max="512" value="0" required
+              /></label>
+              <label
+                ><span data-t="bottomOffset">Bottom offset (px)</span
+                ><input id="readme-bottom" type="number" min="-512" max="512" value="0" required
+              /></label>
+              <label class="checkbox"
+                ><input id="readme-section" type="checkbox" /><span data-t="firstSection"
+                  >First visible section</span
+                ></label
+              >
+              <label class="checkbox"
+                ><input id="readme-header" type="checkbox" /><span data-t="includeHeader"
+                  >Include README header</span
+                ></label
+              >
+            </div>
+          </details>
         </form>
         <div id="fallback" class="fallback" hidden>
           <span data-t="readme_missing">No visible README was found.</span
           ><button id="overview-button" type="button" data-t="tryOverview">Capture overview</button>
+        </div>
+        <div id="result-actions" class="result-actions" hidden>
+          <button class="primary" id="download" type="button" data-t="download">
+            Download image
+          </button>
+          <button id="copy-image" type="button" data-t="copyImage">Copy image</button>
+          <button id="capture-again" type="button" data-t="captureAgain">Capture again</button>
         </div>
         <div class="editor">
           <section class="card preview" aria-labelledby="preview-title">
@@ -90,19 +134,24 @@
                 <h3 data-t="noCapture">Your capture appears here</h3>
                 <p data-t="noCaptureHint">Paste a URL above to get started.</p>
               </div>
-              <img id="preview-image" alt="" hidden />
+              <img id="preview-image" draggable="false" alt="" hidden />
             </div>
             <footer id="preview-caption" class="preview-caption" hidden>
               <strong id="preview-name"></strong><span id="preview-mode"></span>
             </footer>
           </section>
-          <section class="card inspector" aria-labelledby="editor-title">
+          <details class="card inspector" id="advanced-editor">
+            <summary data-t="edit">Image editor</summary>
             <header class="card-header">
-              <h2 id="editor-title" data-t="edit">Image editor</h2>
+              <h2 data-t="adjustments">Adjustments</h2>
               <button type="button" id="reset" class="quiet" data-t="reset" disabled>Reset</button>
             </header>
             <fieldset id="editor-controls" disabled>
               <div class="control-group">
+                <label
+                  ><span data-t="preset">Image preset</span
+                  ><select id="editor-preset"></select
+                ></label>
                 <label
                   ><span data-t="ratio">Aspect ratio</span
                   ><select id="ratio">
@@ -136,6 +185,10 @@
                     <option value="" data-t="none">None</option>
                   </select></label
                 >
+                <label id="logo-select-label" hidden
+                  ><span data-t="brandLogo">Brand logo</span
+                  ><select id="editor-logo"></select
+                ></label>
                 <div id="overlay-controls" class="overlay-controls" hidden>
                   <label
                     ><span data-t="position">Logo position</span
@@ -157,6 +210,14 @@
               </div>
               <div class="control-group export">
                 <label
+                  ><span data-t="dragPreview">Drag on preview</span>
+                  <select id="drag-mode">
+                    <option value="" data-t="none">None</option>
+                    <option value="crop" data-t="panCrop">Pan crop</option>
+                    <option value="logo" data-t="moveLogo">Move logo</option>
+                  </select>
+                </label>
+                <label
                   ><span data-t="format">Export format</span
                   ><select id="format">
                     <option value="png">PNG</option>
@@ -164,8 +225,11 @@
                     <option value="webp">WebP</option>
                   </select></label
                 >
-                <button class="primary" id="download" type="button">
-                  <span aria-hidden="true">↓</span><span data-t="download">Download image</span>
+                <button id="restore-default" type="button" data-t="restoreDefault">
+                  Restore capture defaults
+                </button>
+                <button id="manage-preset" type="button" data-t="savePreset">
+                  Save image preset
                 </button>
                 <button id="save-edit" type="button" data-t="saveEdit">Save edits</button>
                 <button id="save-capture-defaults" type="button" data-t="saveCaptureDefaults">
@@ -174,7 +238,7 @@
                 <small id="edit-save-status" role="status"></small>
               </div>
             </fieldset>
-          </section>
+          </details>
         </div>
       </section>
       <section id="brands" class="view" hidden aria-labelledby="brands-title">
@@ -230,6 +294,10 @@
             ><span data-t="defaultBrand">Default brand</span
             ><select id="default-brand"></select
           ></label>
+          <label
+            ><span data-t="defaultPreset">Default image preset</span
+            ><select id="default-preset"></select
+          ></label>
           <button class="primary" type="submit" data-t="saveSettings">Save settings</button>
         </form>
       </section>
@@ -272,6 +340,38 @@
           <button id="cancel-brand" type="button" data-t="cancel">Cancel</button
           ><button id="save-brand" type="submit" class="primary" data-t="saveBrand">
             Save brand
+          </button>
+        </div>
+      </form>
+      <form id="logo-library" hidden>
+        <h2 data-t="logoLibrary">Logo library</h2>
+        <div id="logo-list"></div>
+        <label
+          ><span data-t="logoName">Logo name</span
+          ><input id="extra-logo-name" required maxlength="80"
+        /></label>
+        <label
+          ><span data-t="logoFile">Transparent logo</span
+          ><input id="extra-logo-file" required type="file" accept="image/png,image/webp"
+        /></label>
+        <p id="logo-error" class="form-error" hidden role="alert"></p>
+        <button id="add-logo" type="submit" data-t="addLogo">Add logo</button>
+      </form>
+    </dialog>
+    <dialog id="preset-dialog" aria-labelledby="preset-title">
+      <form id="preset-form">
+        <h2 id="preset-title" data-t="savePreset">Save image preset</h2>
+        <label
+          ><span data-t="presetName">Preset name</span
+          ><input id="preset-name" required maxlength="80"
+        /></label>
+        <p id="preset-error" class="form-error" hidden role="alert"></p>
+        <div class="dialog-actions">
+          <button id="delete-preset" type="button" class="danger" data-t="delete">Delete</button>
+          <button id="cancel-preset" type="button" data-t="cancel">Cancel</button>
+          <button id="update-preset" type="submit" data-t="updatePreset">Update</button>
+          <button id="create-preset" type="submit" class="primary" data-t="saveNewPreset">
+            Save new
           </button>
         </div>
       </form>
