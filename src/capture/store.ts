@@ -279,7 +279,11 @@ export class CaptureStore {
       .immediate();
   }
 
-  initialEdit(brandChoice?: string | null, presetChoice?: string | null) {
+  initialEdit(
+    brandChoice?: string | null,
+    presetChoice?: string | null,
+    ratioChoice?: Edit['ratio']
+  ) {
     const { defaultBrandId, defaultEdit, defaultPresetId } = this.settings();
     const presetId = presetChoice === undefined ? defaultPresetId : presetChoice;
     const preset = presetId ? this.preset(presetId) : null;
@@ -288,11 +292,13 @@ export class CaptureStore {
       brandChoice === undefined ? (preset?.edit.brandId ?? defaultBrandId) : brandChoice;
     const rules = brandId ? this.brand(brandId).overlay : defaultOverlay;
     const sameBrand = base.brandId === brandId;
+    const ratio = ratioChoice ?? base.ratio;
     return this.availableEdit({
       ...base,
       brandId,
+      ratio,
       logoId: sameBrand ? base.logoId : undefined,
-      overlay: sameBrand ? (preset?.overlays[base.ratio] ?? base.overlay) : rules,
+      overlay: sameBrand ? (preset?.overlays[ratio] ?? base.overlay) : rules,
     });
   }
 

@@ -274,10 +274,14 @@ export class CaptureService extends EnhancedScreenshotService {
                 .slice(1)
                 .find(
                   (heading) =>
-                    (heading.textContent ?? '').trim() && heading.tagName <= first.tagName
+                    (heading.textContent ?? '').trim() &&
+                    (first.tagName === 'H1' || heading.tagName <= first.tagName)
                 );
-            end =
-              boundary?.getBoundingClientRect().top ?? Math.min(end, start + window.innerHeight);
+            end = Math.min(
+              end,
+              boundary?.getBoundingClientRect().top ?? Infinity,
+              start + window.innerHeight
+            );
           }
           return {
             left: rect.left + window.scrollX,

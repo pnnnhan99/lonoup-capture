@@ -238,3 +238,66 @@ test('batch queues one capture at a time, deduplicates, cancels pending and retr
   expect(sequential.items[0]?.capture?.id).toBe('fixture2');
   await queue.close();
 });
+
+test('named presets retain ratio watermarks and logo ownership across restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'capture-presets-'));
+  let store = new CaptureStore(directory);
+  try {
+    const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#0000' } })
+      .png()
+      .toBuffer();
+    const brand = store.createBrand('Primary', png, defaultOverlay);
+    const other = store.createBrand('Other', png, defaultOverlay);
+    const { id: logoId } = store.addLogo(brand.id, 'Alternate', png).logos[0]!;
+    const config = edit({
+      brandId: brand.id,
+      logoId,
+      ratio: '4:3',
+      overlay: { position: 'top-left' },
+    });
+    const preset = store.savePreset(undefined, 'Social', config, {
+      '4:3': config.overlay,
+      '1:1': { ...defaultOverlay, position: 'custom', x: 0.25, y: 0.75 },
+    });
+    store.updateSettings({ defaultPresetId: preset.id });
+    expect(() => store.logo(other.id, logoId)).toThrow('logo_missing');
+    expect(() => store.savePreset(undefined, 'social', config, {})).toThrow('preset_name_taken');
+    store.close();
+    store = new CaptureStore(directory);
+    expect(store.settings().defaultPresetId).toBe(preset.id);
+    expect(store.initialEdit()).toMatchObject({ brandId: brand.id, logoId, ratio: '4:3' });
+    expect(store.initialEdit(undefined, preset.id, '1:1').overlay).toMatchObject({
+      position: 'custom',
+      x: 0.25,
+      y: 0.75,
+    });
+    expect(store.initialEdit(other.id, preset.id).logoId).toBeUndefined();
+    store.deleteLogo(brand.id, logoId);
+    expect(store.initialEdit().logoId).toBeUndefined();
+    store.deletePreset(preset.id);
+    expect(store.settings().defaultPresetId).toBeNull();
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('README framing accepts bounded integer pixel offsets and rejects unsupported options', () => {
+  expect(readmeOptions({ top: -20, bottom: 10, header: true })).toMatchObject({
+    top: -20,
+    bottom: 10,
+    height: 10000,
+    header: true,
+    section: false,
+  });
+  for (const input of [
+    { height: 1 },
+    { height: 10001 },
+    { top: 1.5 },
+    { bottom: -513 },
+    { section: 'yes' },
+    { title: true },
+  ]) {
+    expect(() => readmeOptions(input)).toThrow('invalid_fields');
+  }
+});

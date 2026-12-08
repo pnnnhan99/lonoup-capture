@@ -56,11 +56,41 @@ try {
     id = JSON.parse(new TextDecoder().decode(data)).id;
   }
   await measure('captures');
-  await measure('captures/' + id + '/original');
+  const original = await measure('captures/' + id + '/original');
+  await measure('captures/' + id + '/preview', {});
+  await measure('captures/' + id + '/thumbnail');
+  await measure('captures/' + id + '/thumbnail');
   const adjusted = { ratio: '1:1', zoom: 1.2 };
   await measure('captures/' + id + '/preview', adjusted);
   await measure('captures/' + id + '/export', adjusted);
   await measure('captures/' + id + '/export', { ...adjusted, format: 'jpeg' });
+  const client = await puppeteer.launch();
+  try {
+    const page = await client.newPage();
+    await page.goto(base);
+    const result = await page.evaluate(async (captureId) => {
+      const start = performance.now();
+      const response = await fetch('/api/v1/captures/' + captureId + '/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (!response.ok) throw new Error('Preview failed');
+      const blob = await response.blob();
+      const image = new Image();
+      const url = URL.createObjectURL(blob);
+      try {
+        image.src = url;
+        await image.decode();
+        return { milliseconds: Math.round(performance.now() - start), width: image.naturalWidth };
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }, id);
+    console.log('browser preview fetch and decode', result, original.byteLength + ' B original');
+  } finally {
+    await client.close();
+  }
   const processInfo =
     process.platform === 'win32'
       ? Bun.spawnSync([

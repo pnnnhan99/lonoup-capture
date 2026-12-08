@@ -1,5 +1,58 @@
 # MVP verification
 
+## Release candidate verification
+
+The release starts from fork main at `7293864`. The existing browser acceptance suite passed before implementation. The release keeps the existing Puppeteer pool, guarded browser requests, Sharp renderer, SQLite store, and local API.
+
+Browser acceptance covers Quick Capture, real GitHub light and dark screenshot pixels, README framing, the missing-README overview fallback, one-click download, clipboard PNG copy, download fallback, URL paste, and repeat capture. It also checks presets, alternate logos, PNG preview/export parity, mobile layout, SQLite restart, lazy History thumbnails, batch retries and ZIP contents, and MCP over STDIO. Unit coverage includes pending-item cancellation, limits, preset and logo persistence, the public URL policy, guarded browser requests, upload decoding, crop geometry, and image formats.
+
+### Local results on December 8, 2026
+
+| Command | Result |
+| --- | --- |
+| `bun run lint` and `bun run typecheck` | Passed on Windows with Bun 1.4.5. |
+| `bun test` | 96 passed, one pre-existing skip, zero failures. |
+| `bun run test:mvp:browser` | Passed with real GitHub captures, PNG clipboard readback, browser downloads, and decoded ZIP entries. |
+| `CAPTURE_TEST_REQUIRE_SANDBOX=1 bun run test:mvp:docker` | Passed on Docker Desktop with Engine 26.0.0. The real Chromium captures used the sandbox and persisted across container recreation. |
+| `bun run build`, `bun run build:lib`, `bun run build:demo` | Passed. The built app served health, the Quick Capture page, JavaScript, and CSS. |
+| `bun run worker:dry-run` | Passed. |
+
+The owner will review the visual design manually. The release candidates were tested locally. No GitHub Actions reruns were requested.
+
+### Performance measurements
+
+The Windows fixture captures `octocat/Spoon-Knife` three times using a disposable data directory. Use `bun test/mvp-perf.ts` to repeat it. Timings are single runs against live GitHub and include local HTTP overhead where applicable.
+
+| Measurement | Baseline | Release candidate |
+| --- | ---: | ---: |
+| Standalone Chromium launch | 542 ms | 410 ms |
+| Cold capture | 2,100 ms | 2,722 ms |
+| Warm captures | 1,460 and 1,549 ms | 1,579 and 1,593 ms |
+| History JSON, three captures | 1 ms / 1,621 B | 1 ms / 1,621 B |
+| Cropped PNG preview | 9 ms / 3,865 B | 4 ms / 3,865 B |
+| Matching PNG export | 7 ms | 3 ms |
+| JPEG export | 10 ms | 10 ms |
+| Bun process working set / peak | 114.1 / 117.7 MB | 109.5 / 115.5 MB |
+
+The release API reported 440 ms for the cold Chromium acquisition and about 0.1 ms for warm acquisitions. Browser fetch and decode of the unedited preview took 8 ms. The 3,352 B History thumbnail took 17 ms on first render and under 1 ms on the cached request. The original was 27,324 B. Capture latency varies with the live page and network. Warm acquisitions confirm pool reuse. The measured savings are in repeated rendering and History image transfer. The memory sample covers the Bun process and excludes Chromium child processes.
+
+### Local security and resource audit
+
+| Boundary | Evidence |
+| --- | --- |
+| Host and origin | The app binds loopback by default. Compose publishes to host loopback. The API checks Host, Origin, and Fetch Metadata. |
+| URLs and redirects | HTTP(S) requests, redirects, and subresources pass the same public-address policy. DNS results are pinned for the capture. The transport connects to validated numeric addresses with the original TLS server identity. |
+| Browser isolation | Every capture uses a fresh browser context with remote scripts and child documents blocked. Chromium is sandboxed in the app and Compose. |
+| Uploads and files | Logos are decoded, limited to single-frame PNG or WebP with alpha, and rewritten at bounded dimensions. Assets use generated IDs. MCP validates UUIDs, verifies export directories, and creates files exclusively. |
+| Queue and ZIP | One queue with up to 10 input lines runs one capture at a time. Pending items can be cancelled. ZIPs have a 48 MiB image payload cap and are assembled in memory. History retention applies. |
+| Rendering | Two image jobs can run at once. A shared 64-entry, 8 MiB cache holds previews and lazy thumbnails. The main API transports binary images. The legacy JSON screenshot response retains Base64. |
+
+### Upstream license evidence
+
+On December 8, 2026, the review checked GitHub tag `0.0.5` at `f2f94bab7785faf0a3246630935732a2292b022b`. Its package metadata declares MIT and lists `LICENSE` among expected published files. The tag tree has no license notice. GitHub’s license API returned HTTP 404 and default-branch commit queries for `LICENSE`, `LICENSE.md`, `COPYING`, `LICENCE`, and `NOTICE` returned no entries. [Upstream 0.0.5 tree](https://github.com/jinzhongjia/screenshot/tree/0.0.5) · [Tagged package metadata](https://github.com/jinzhongjia/screenshot/blob/0.0.5/package.json)
+
+The 0.0.3 and 0.0.4 GitHub tags also declare MIT and contain no notice file. The npm registry lists 0.0.1 through 0.0.4, with MIT declared for 0.0.4. The file inventories of all four npm tarballs contain no license, copying, or notice file. Attribution is retained. The original copyright and permission notice remains unverified. [npm release history](https://www.npmjs.com/package/@jinzhongjia/screenshot?activeTab=versions) · [npm 0.0.4 metadata](https://registry.npmjs.org/@jinzhongjia%2fscreenshot/0.0.4)
+
 ## Upstream baseline
 
 Started from `origin/main` at `e631ae2`. The library bundle, declaration generation, Windows demo executable build, local demo health check, and Docker image build succeeded before implementation. Type checking found five errors in the examples and device tests. Windows lint reported 4,803 line-ending errors with the existing Git checkout configuration. The initial browser suite logged 51 passes and 18 failures before the run was interrupted. Browser cleanup timeouts left later cases waiting. The pool now releases queued acquisitions outside its lock, tracks a lease per capture, and bounds Chromium shutdown.
