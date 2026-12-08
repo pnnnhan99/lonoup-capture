@@ -159,7 +159,11 @@ try {
     'default logo changed image pixels'
   );
 
-  await page.click('#advanced-editor > summary');
+  await page.click('#toggle-editor');
+  await page.waitForSelector('#toggle-editor[aria-expanded=true]');
+  await page.click('#toggle-editor');
+  await page.waitForSelector('#advanced-editor[hidden]');
+  await page.click('#toggle-editor');
   await page.select('#ratio', '1:1');
   await page.select('#logo-position', 'top-left');
   await page.evaluate(() => {
@@ -330,8 +334,8 @@ try {
   );
   await click(page, '#cancel-brand');
   await click(page, '[data-view=capture]');
-  if (!(await page.$eval('#advanced-editor', (node) => (node as HTMLDetailsElement).open))) {
-    await click(page, '#advanced-editor > summary');
+  if (await page.$eval('#advanced-editor', (node) => (node as HTMLElement).hidden)) {
+    await click(page, '#toggle-editor');
   }
   await page.select('#editor-brand', dark.editor.brandId!);
   await page.waitForSelector('#editor-logo option:nth-child(2)');
