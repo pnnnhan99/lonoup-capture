@@ -84,3 +84,27 @@ export function isId(value: string) {
 }
 
 export type Edit = ReturnType<typeof edit>;
+
+export function readmeOptions(value: unknown) {
+  const input =
+    value === undefined ? {} : fields(value, ['height', 'top', 'bottom', 'section', 'header']);
+  const integer = (value: unknown, min: number, max: number, fallback: number) => {
+    const result = number(value, min, max, fallback);
+    if (!Number.isInteger(result)) throw new CaptureError('invalid_fields', 400);
+    return result;
+  };
+  for (const key of ['header', 'section']) {
+    if (input[key] !== undefined && typeof input[key] !== 'boolean') {
+      throw new CaptureError('invalid_fields', 400);
+    }
+  }
+  return {
+    height: integer(input.height, 64, 10000, 10000),
+    top: integer(input.top, -512, 512, 0),
+    bottom: integer(input.bottom, -512, 512, 0),
+    section: input.section === true,
+    header: input.header === true,
+  };
+}
+
+export type ReadmeOptions = ReturnType<typeof readmeOptions>;
