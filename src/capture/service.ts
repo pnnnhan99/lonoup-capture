@@ -2,6 +2,7 @@ import type { Browser, BrowserContext, Page } from 'puppeteer';
 import { EnhancedScreenshotService } from '../core/screenshot-enhanced';
 import type { ScreenshotOptions } from '../types';
 import { CaptureError, repositoryUrl, targetUrl, type Mode, type Theme } from './input';
+import type { ReadmeOptions } from './schema';
 import { controlNetwork } from './network';
 
 export const readmeSelectors = [
@@ -36,6 +37,7 @@ type AppOptions = ScreenshotOptions & {
   mode: Exclude<Mode, 'auto'>;
   github: boolean;
   theme: Theme;
+  readme?: ReadmeOptions;
 };
 type Session = {
   context: BrowserContext;
@@ -64,7 +66,24 @@ export class CaptureService extends EnhancedScreenshotService {
     });
   }
 
-  async take(value: unknown, requestedMode: Mode, theme: Theme, legacy?: ScreenshotOptions) {
+  private browserMs = 0;
+
+  protected override async getBrowser(options?: ScreenshotOptions) {
+    const start = performance.now();
+    try {
+      return await super.getBrowser(options);
+    } finally {
+      this.browserMs = performance.now() - start;
+    }
+  }
+
+  async take(
+    value: unknown,
+    requestedMode: Mode,
+    theme: Theme,
+    legacy?: ScreenshotOptions,
+    readme?: ReadmeOptions
+  ) {
     const input = targetUrl(value);
     const repo = repositoryUrl(input);
     const mode = requestedMode === 'auto' ? (repo ? 'readme' : 'viewport') : requestedMode;
@@ -75,6 +94,8 @@ export class CaptureService extends EnhancedScreenshotService {
       repo && (mode === 'readme' || mode === 'overview' || requestedMode === 'auto') ? repo : input;
     if (this.busy) throw new CaptureError('capture_busy', 429);
     this.busy = true;
+    const start = performance.now();
+    this.browserMs = 0;
     const task = this.capture({
       ...legacy,
       url: url.href,
@@ -88,6 +109,7 @@ export class CaptureService extends EnhancedScreenshotService {
       mode,
       github: url.hostname === 'github.com',
       theme,
+      readme,
     } as AppOptions);
     this.idle = task;
     try {
@@ -95,6 +117,7 @@ export class CaptureService extends EnhancedScreenshotService {
       if (!result.success || !result.screenshot) {
         const codes: Record<string, number> = {
           readme_missing: 422,
+          repository_unavailable: 422,
           blocked_target: 422,
           page_too_large: 422,
           page_unavailable: 422,
@@ -108,14 +131,25 @@ export class CaptureService extends EnhancedScreenshotService {
         }
         throw new CaptureError('page_unavailable', 422);
       }
-      return { ...result, screenshot: result.screenshot, mode, url: url.href, theme };
+      return {
+        ...result,
+        screenshot: result.screenshot,
+        mode,
+        url: url.href,
+        theme,
+        timing: { browser: this.browserMs, capture: performance.now() - start },
+      };
     } finally {
       this.busy = false;
     }
   }
 
-  override async close() {
+  async waitForIdle() {
     await this.idle;
+  }
+
+  override async close() {
+    await this.waitForIdle();
     await super.close();
   }
 
@@ -154,6 +188,9 @@ export class CaptureService extends EnhancedScreenshotService {
     const session = this.sessions.get(page)!;
     const network = session.network!;
     if (network.error()) throw network.error();
+    if (options.github && [401, 403, 404, 410].includes(network.status())) {
+      throw new CaptureError('repository_unavailable', 422);
+    }
     if (network.status() >= 400 || network.status() < 200) {
       throw new CaptureError('page_unavailable', 422);
     }
@@ -161,7 +198,6 @@ export class CaptureService extends EnhancedScreenshotService {
       throw new CaptureError('page_unavailable', 422);
     }
 
-    await page.waitForNetworkIdle({ idleTime: 150, timeout: 1800 }).catch(() => undefined);
     const selector = await page.evaluate(
       (github, theme, mode, candidates) => {
         if (github) {
@@ -200,28 +236,75 @@ export class CaptureService extends EnhancedScreenshotService {
 
     // Keep the deadline outside the renderer. Chromium can suspend page timers
     // while JavaScript is disabled, and media decoding can wait on slow hosts.
-    await Promise.race([
-      page.evaluate(async (selection) => {
-        const scope = (selection && document.querySelector(selection)) || document.body;
-        const images = Array.from(scope.querySelectorAll('img')).slice(0, 100);
-        for (const image of images) image.loading = 'eager';
-        await Promise.allSettled([document.fonts.ready, ...images.map((image) => image.decode())]);
-      }, selector),
-      Bun.sleep(1800),
+    await Promise.all([
+      page.waitForNetworkIdle({ idleTime: 150, timeout: 1800 }).catch(() => undefined),
+      Promise.race([
+        page.evaluate(async (selection) => {
+          const scope = (selection && document.querySelector(selection)) || document.body;
+          const images = Array.from(scope.querySelectorAll('img')).slice(0, 100);
+          for (const image of images) image.loading = 'eager';
+          await Promise.allSettled([
+            document.fonts.ready,
+            ...images.map((image) => image.decode()),
+          ]);
+        }, selector),
+        Bun.sleep(1800),
+      ]),
     ]);
 
     if (selector) {
-      const bounds = await page.$eval(selector, (element) => {
-        const rect = element.getBoundingClientRect();
-        return {
-          left: rect.left + window.scrollX,
-          right: rect.right + window.scrollX,
-          top: rect.top + window.scrollY,
-          bottom: rect.bottom + window.scrollY,
-          pageWidth: document.documentElement.scrollWidth,
-        };
-      });
-      options.clip = readmeClip(bounds, bounds.pageWidth);
+      const bounds = await page.$eval(
+        selector,
+        (element, readme) => {
+          const rect = element.getBoundingClientRect();
+          const container = element.closest('#readme, [data-testid="readme"]');
+          const start =
+            readme?.header && container ? container.getBoundingClientRect().top : rect.top;
+          let end = rect.bottom;
+          if (readme?.section) {
+            const headings = Array.from(element.querySelectorAll('h1,h2,h3,h4,h5,h6')).filter(
+              (heading) =>
+                heading.getClientRects().length &&
+                getComputedStyle(heading).visibility === 'visible'
+            );
+            const first = headings[0];
+            const boundary =
+              first &&
+              headings
+                .slice(1)
+                .find(
+                  (heading) =>
+                    (heading.textContent ?? '').trim() &&
+                    (first.tagName === 'H1' || heading.tagName <= first.tagName)
+                );
+            end = Math.min(
+              end,
+              boundary?.getBoundingClientRect().top ?? Infinity,
+              start + window.innerHeight
+            );
+          }
+          return {
+            left: rect.left + window.scrollX,
+            right: rect.right + window.scrollX,
+            top: start + window.scrollY + (readme?.top ?? 0),
+            bottom: Math.min(
+              document.documentElement.scrollHeight,
+              end + window.scrollY + (readme?.bottom ?? 0)
+            ),
+            pageWidth: document.documentElement.scrollWidth,
+          };
+        },
+        options.readme
+      );
+      const clip = readmeClip(bounds, bounds.pageWidth);
+      clip.height = Math.min(
+        clip.height,
+        options.readme?.height ?? MAX_HEIGHT,
+        MAX_HEIGHT,
+        Math.floor(MAX_PIXELS / clip.width)
+      );
+      if (clip.height < 1) throw new CaptureError('invalid_readme_crop', 422);
+      options.clip = clip;
     }
 
     if (options.clip || options.fullPage) {

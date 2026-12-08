@@ -1,7 +1,16 @@
 import homepage from '../../public/demo.html';
 import sharp from 'sharp';
+import { zipSync } from 'fflate';
+import { BatchQueue, MAX_ZIP_BYTES } from '../capture/batch';
 import { DEVICE_PRESETS, getDevice } from '../core/devices';
-import { CaptureError, modes, themes } from '../capture/input';
+import {
+  CaptureError,
+  captureFilename,
+  modes,
+  themes,
+  type Mode,
+  type Theme,
+} from '../capture/input';
 import {
   cropGeometry,
   MAX_ORIGINAL,
@@ -13,11 +22,18 @@ import {
   choice,
   defaultOverlay,
   edit,
+  editKeys,
+  optionalId,
+  ratioOverlays,
   fields,
   formats,
   isId,
   number,
   overlay,
+  readmeOptions,
+  ratios,
+  type Edit,
+  type ReadmeOptions,
 } from '../capture/schema';
 import { CaptureService } from '../capture/service';
 import { CaptureStore } from '../capture/store';
@@ -47,12 +63,12 @@ async function imageJob<T>(work: () => Promise<T>) {
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const deleted = () => new Response(null, { status: 204 });
 
-async function readJson(request: Request, keys: readonly string[]) {
+async function readJson(request: Request, keys: readonly string[], maxBytes = 16384) {
   if (request.headers.get('content-type')?.split(';')[0]?.trim() !== 'application/json') {
     throw new CaptureError('invalid_fields', 415);
   }
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > 16384) throw new CaptureError('body_too_large', 413);
+  if (bytes.byteLength > maxBytes) throw new CaptureError('body_too_large', 413);
   let value: unknown;
   try {
     value = JSON.parse(new TextDecoder().decode(bytes));
@@ -77,7 +93,11 @@ function name(value: unknown) {
 }
 
 function image(bytes: Buffer, format = 'png', filename?: string) {
-  return new Response(new Uint8Array(bytes), {
+  const data =
+    bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes);
+  return new Response(data, {
     headers: {
       'Content-Type': 'image/' + format,
       ...(filename ? { 'Content-Disposition': 'attachment; filename="' + filename + '"' } : {}),
@@ -93,7 +113,7 @@ async function readUpload(request: Request) {
   return imageJob(() => normalizeLogo(bytes));
 }
 
-async function readNewBrand(request: Request) {
+async function readNamedLogo(request: Request) {
   if (!request.headers.get('content-type')?.startsWith('multipart/form-data;')) {
     throw new CaptureError('invalid_fields', 415);
   }
@@ -112,25 +132,146 @@ async function readNewBrand(request: Request) {
   if (!(file instanceof File)) throw new CaptureError('invalid_logo', 422);
   if (file.size > MAX_UPLOAD) throw new CaptureError('upload_too_large', 413);
   const logo = await imageJob(async () => normalizeLogo(new Uint8Array(await file.arrayBuffer())));
-  return store.createBrand(brandName, logo, defaultOverlay);
+  return { name: brandName, logo };
 }
 
-async function readCaptureEdit(request: Request) {
-  const input = await readJson(request, [
-    'ratio',
-    'zoom',
-    'x',
-    'y',
-    'overlay',
-    'brandId',
-    'format',
-  ]);
-  return edit(
-    input,
-    typeof input.brandId === 'string' && isId(input.brandId)
-      ? store.brand(input.brandId).overlay
-      : defaultOverlay
+function validatedEdit(input: Record<string, unknown>) {
+  const brandId = optionalId(input.brandId);
+  const config = edit(input, brandId ? store.brand(brandId).overlay : defaultOverlay);
+  if (brandId) store.logoAsset(brandId, config.logoId);
+  return config;
+}
+
+async function readCaptureEdit(request: Request, captureId?: string) {
+  const input = await readJson(
+    request,
+    captureId ? [...editKeys, 'presetId', 'fromSaved'] : editKeys
   );
+  const { presetId, fromSaved, ...overrides } = input;
+  if (fromSaved !== undefined && typeof fromSaved !== 'boolean') {
+    throw new CaptureError('invalid_fields', 400);
+  }
+  if (presetId === undefined && !fromSaved) return validatedEdit(overrides);
+  const selectedBrand = overrides.brandId === undefined ? undefined : optionalId(overrides.brandId);
+  const ratio =
+    overrides.ratio === undefined ? undefined : choice(overrides.ratio, ratios, 'original');
+  const base =
+    presetId === undefined
+      ? store.capture(captureId!).editor
+      : store.initialEdit(selectedBrand, optionalId(presetId), ratio);
+  const brandId = selectedBrand === undefined ? base.brandId : selectedBrand;
+  const sameBrand = brandId === base.brandId;
+  const rule = sameBrand ? base.overlay : brandId ? store.brand(brandId).overlay : defaultOverlay;
+  return validatedEdit({
+    ...base,
+    ...overrides,
+    brandId,
+    logoId:
+      overrides.logoId === undefined ? (sameBrand ? base.logoId : undefined) : overrides.logoId,
+    overlay: overlay(overrides.overlay, rule),
+  });
+}
+
+const images = new Map<string, Buffer>();
+const rendering = new Map<string, Promise<Buffer>>();
+let cachedBytes = 0;
+function cachedImage(key: string, render: () => Promise<Buffer>) {
+  const existing = images.get(key);
+  if (existing) {
+    images.delete(key);
+    images.set(key, existing);
+    return Promise.resolve(existing);
+  }
+  const pending = rendering.get(key);
+  if (pending) return pending;
+  const job = imageJob(async () => {
+    const bytes = await render();
+    if (bytes.length <= 4 * 1024 * 1024 && !images.has(key)) {
+      images.set(key, bytes);
+      cachedBytes += bytes.length;
+      while (images.size > 64 || cachedBytes > 8 * 1024 * 1024) {
+        const oldest = images.keys().next().value!;
+        cachedBytes -= images.get(oldest)!.length;
+        images.delete(oldest);
+      }
+    }
+    return bytes;
+  }).finally(() => rendering.delete(key));
+  rendering.set(key, job);
+  return job;
+}
+
+function renderedCapture(id: string, config: Edit, preview = false) {
+  store.capture(id);
+  const logo = config.brandId ? store.logoAsset(config.brandId, config.logoId) : null;
+  const { brandId: _brandId, logoId: _logoId, ...visual } = config;
+  const key = JSON.stringify([id, logo, { ...visual, format: preview ? 'png' : config.format }]);
+  return cachedImage(key, () =>
+    renderImage(
+      store.original(id),
+      config.brandId ? store.logo(config.brandId, config.logoId) : null,
+      config,
+      preview
+    )
+  );
+}
+
+async function takeCapture(
+  url: unknown,
+  options: { mode: Mode; theme: Theme; readme: ReadmeOptions; edit: Edit }
+) {
+  const result = await captures.take(url, options.mode, options.theme, undefined, options.readme);
+  if (result.screenshot.length > MAX_ORIGINAL) throw new CaptureError('page_too_large', 422);
+  const { width, height } = await sharp(result.screenshot).metadata();
+  const capture = store.addCapture(
+    {
+      url: result.url,
+      mode: result.mode,
+      theme: result.theme,
+      width,
+      height,
+      title: (result.title || result.url).slice(0, 250),
+    },
+    result.screenshot,
+    options.edit
+  );
+  return { capture, timing: result.timing };
+}
+
+const batches = new BatchQueue(async (url, options) => {
+  await captures.waitForIdle();
+  return (await takeCapture(url, options)).capture;
+});
+let zipPending = false;
+
+async function batchZip(id: string) {
+  const batch = batches.get(id)!;
+  if (batch.active || zipPending) throw new CaptureError('batch_busy', 429);
+  const files: Record<string, Uint8Array> = {};
+  let bytes = 0;
+  zipPending = true;
+  try {
+    for (const item of batch.items) {
+      if (!item.capture) continue;
+      // History may normalize a reference when a logo or brand was removed.
+      const capture = store.capture(item.capture.id);
+      const edit = store.availableEdit(item.capture.editor);
+      const output = await renderedCapture(capture.id, edit);
+      bytes += output.length;
+      if (bytes > MAX_ZIP_BYTES) throw new CaptureError('zip_too_large', 422);
+      files[captureFilename(capture, edit.format)] = output;
+    }
+    if (bytes === 0) throw new CaptureError('batch_empty', 422);
+    // The images are already compressed. Keep the bounded archive in memory.
+    return new Response(zipSync(files, { level: 0 }), {
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': 'attachment; filename="lonoup-batch-' + id.slice(0, 8) + '.zip"',
+      },
+    });
+  } finally {
+    zipPending = false;
+  }
 }
 
 async function api(request: Request, path: string) {
@@ -181,6 +322,7 @@ async function api(request: Request, path: string) {
     }
     const type = choice(value.type, formats, 'webp');
     const format = choice(value.format, ['json', 'image'], 'json');
+    if (batches.get()?.active) throw new CaptureError('capture_busy', 429);
     const result = await captures.take(
       value.url,
       value.fullPage ? 'full' : 'viewport',
@@ -206,11 +348,16 @@ async function api(request: Request, path: string) {
   }
   const prefix = '/api/v1/';
   if (!path.startsWith(prefix)) throw new CaptureError('not_found', 404);
-  const [resource, id, action, extra] = path.slice(prefix.length).split('/');
-  if (extra !== undefined || (id !== undefined && !isId(id))) {
+  const [resource, id, action, extra, tail] = path.slice(prefix.length).split('/');
+  if (
+    tail !== undefined ||
+    (extra !== undefined && (resource !== 'brands' || action !== 'logos' || !isId(extra))) ||
+    (id !== undefined && !isId(id))
+  ) {
     throw new CaptureError('not_found', 404);
   }
 
+  if (resource === 'defaults' && !id && method === 'GET') return json(store.initialEdit());
   if (resource === 'settings' && !id) {
     if (method === 'GET') return json(store.settings());
     if (method === 'PATCH') {
@@ -221,6 +368,7 @@ async function api(request: Request, path: string) {
         'captureMode',
         'defaultBrandId',
         'defaultEdit',
+        'defaultPresetId',
       ]);
       const current = store.settings();
       const brand =
@@ -235,21 +383,37 @@ async function api(request: Request, path: string) {
           theme: choice(input.theme, themes, current.theme),
           captureMode: choice(input.captureMode, modes, current.captureMode),
           defaultBrandId: brand,
+          defaultPresetId:
+            input.defaultPresetId === undefined
+              ? current.defaultPresetId
+              : optionalId(input.defaultPresetId),
           defaultEdit:
             input.defaultEdit === undefined
               ? current.defaultEdit
               : input.defaultEdit === null
                 ? null
-                : { ...edit(input.defaultEdit), brandId: brand },
+                : validatedEdit({ ...fields(input.defaultEdit, editKeys), brandId: brand }),
         })
       );
     }
   }
   if (resource === 'brands') {
     if (!id && method === 'GET') return json(store.brands());
-    if (!id && method === 'POST') return json(await readNewBrand(request), 201);
+    if (!id && method === 'POST') {
+      const { name, logo } = await readNamedLogo(request);
+      return json(store.createBrand(name, logo, defaultOverlay), 201);
+    }
     if (id && action === 'logo' && method === 'GET') return image(store.logo(id));
-    if (id && action === 'logos' && method === 'POST') {
+    if (id && action === 'logo-library' && method === 'POST') {
+      const { name, logo } = await readNamedLogo(request);
+      return json(store.addLogo(id, name, logo), 201);
+    }
+    if (id && action === 'logos' && extra && method === 'GET') return image(store.logo(id, extra));
+    if (id && action === 'logos' && extra && method === 'DELETE') {
+      store.deleteLogo(id, extra);
+      return deleted();
+    }
+    if (id && action === 'logos' && !extra && method === 'POST') {
       return json(store.updateBrand(id, { logo: await readUpload(request) }));
     }
     if (id && !action && method === 'PATCH') {
@@ -267,32 +431,87 @@ async function api(request: Request, path: string) {
       return deleted();
     }
   }
+  if (resource === 'batches') {
+    if (!action && method === 'GET') return json(batches.get(id));
+    if (!id && method === 'POST') {
+      const input = await readJson(
+        request,
+        ['urls', 'mode', 'theme', 'readme', 'brandId', 'presetId'],
+        32768
+      );
+      const settings = store.settings();
+      return json(
+        batches.start(input.urls, {
+          mode: choice(input.mode, modes, settings.captureMode),
+          theme: choice(input.theme, themes, settings.theme),
+          readme: readmeOptions(input.readme),
+          edit: store.initialEdit(
+            input.brandId === undefined ? undefined : optionalId(input.brandId),
+            input.presetId === undefined ? undefined : optionalId(input.presetId)
+          ),
+        }),
+        202
+      );
+    }
+    if (id && action === 'cancel' && method === 'POST') return json(batches.cancel(id));
+    if (id && action === 'retry' && method === 'POST') {
+      const input = await readJson(request, ['index']);
+      return json(batches.retry(id, input.index));
+    }
+    if (id && action === 'zip' && method === 'GET') return batchZip(id);
+  }
+  if (resource === 'presets' && !action) {
+    if (method === 'GET') return json(id ? store.preset(id) : store.presets());
+    if ((!id && method === 'POST') || (id && method === 'PATCH')) {
+      const input = await readJson(request, ['name', 'edit', 'overlays']);
+      const config = validatedEdit(fields(input.edit, editKeys));
+      const rules = input.overlays === undefined ? {} : ratioOverlays(input.overlays);
+      return json(store.savePreset(id, name(input.name), config, rules), id ? 200 : 201);
+    }
+    if (id && method === 'DELETE') {
+      store.deletePreset(id);
+      return deleted();
+    }
+  }
   if (resource === 'captures') {
     if (!id && method === 'GET') return json(store.captures());
     if (!id && method === 'POST') {
-      const input = await readJson(request, ['url', 'mode', 'theme']);
+      const input = await readJson(request, [
+        'url',
+        'mode',
+        'theme',
+        'readme',
+        'brandId',
+        'presetId',
+        'edit',
+      ]);
       const settings = store.settings();
-      const result = await captures.take(
-        input.url,
-        choice(input.mode, modes, settings.captureMode),
-        choice(input.theme, themes, settings.theme)
+      if (
+        input.edit !== undefined &&
+        (input.brandId !== undefined || input.presetId !== undefined)
+      ) {
+        throw new CaptureError('invalid_fields', 400);
+      }
+      const config =
+        input.edit === undefined
+          ? store.initialEdit(
+              input.brandId === undefined ? undefined : optionalId(input.brandId),
+              input.presetId === undefined ? undefined : optionalId(input.presetId)
+            )
+          : validatedEdit(fields(input.edit, editKeys));
+      if (batches.get()?.active) throw new CaptureError('capture_busy', 429);
+      const { capture, timing } = await takeCapture(input.url, {
+        mode: choice(input.mode, modes, settings.captureMode),
+        theme: choice(input.theme, themes, settings.theme),
+        readme: readmeOptions(input.readme),
+        edit: config,
+      });
+      const response = json(capture, 201);
+      response.headers.set(
+        'Server-Timing',
+        'browser;dur=' + timing.browser.toFixed(1) + ', capture;dur=' + timing.capture.toFixed(1)
       );
-      if (result.screenshot.length > MAX_ORIGINAL) throw new CaptureError('page_too_large', 422);
-      const { width, height } = await sharp(result.screenshot).metadata();
-      return json(
-        store.addCapture(
-          {
-            url: result.url,
-            mode: result.mode,
-            theme: result.theme,
-            width,
-            height,
-            title: (result.title || result.url).slice(0, 250),
-          },
-          result.screenshot
-        ),
-        201
-      );
+      return response;
     }
     if (id && !action && method === 'GET') return json(store.capture(id));
     if (id && !action && method === 'PATCH') {
@@ -307,25 +526,28 @@ async function api(request: Request, path: string) {
       return deleted();
     }
     if (id && action === 'original' && method === 'GET') return image(store.original(id));
+    if (id && action === 'thumbnail' && method === 'GET') {
+      store.capture(id);
+      return image(
+        await cachedImage('thumb:' + id, () =>
+          sharp(store.original(id))
+            .resize(160, 100, { fit: 'cover', position: 'attention' })
+            .webp({ quality: 75 })
+            .toBuffer()
+        ),
+        'webp'
+      );
+    }
     if (id && (action === 'preview' || action === 'export') && method === 'POST') {
-      const config = await readCaptureEdit(request);
+      const config = await readCaptureEdit(request, id);
       const preview = action === 'preview';
-      return imageJob(async () => {
-        const bytes = await renderImage(
-          store.original(id),
-          config.brandId ? store.logo(config.brandId) : null,
-          config,
-          preview
-        );
-        if (!preview) store.saveEdit(id, config);
-        return image(
-          bytes,
-          preview ? 'png' : config.format,
-          preview
-            ? undefined
-            : 'capture-' + id.slice(0, 8) + '.' + (config.format === 'jpeg' ? 'jpg' : config.format)
-        );
-      });
+      const bytes = await renderedCapture(id, config, preview);
+      if (!preview) store.saveEdit(id, config);
+      return image(
+        bytes,
+        preview ? 'png' : config.format,
+        preview ? undefined : captureFilename(store.capture(id), config.format)
+      );
     }
   }
   throw new CaptureError('not_found', 404);
@@ -370,6 +592,7 @@ async function shutdown() {
   if (closing) return;
   closing = true;
   await server.stop();
+  await batches.close();
   await captures.close();
   store.close();
 }

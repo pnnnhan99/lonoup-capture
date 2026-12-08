@@ -3,7 +3,7 @@
 ## Goal
 Standalone local-first content tool forked from jinzhongjia/screenshot. Paste a public GitHub repository URL, capture its README in dark or light mode, apply a previously uploaded brand logo, optionally crop, then download. General public website capture is secondary. No LonoUp ecosystem integration yet.
 
-## Verified baseline
+## Original upstream baseline
 - package.json: @jinzhongjia/screenshot 0.0.5, Bun, TypeScript, Puppeteer ^24.43.1, declared MIT.
 - src/core/screenshot-enhanced.ts: element selector capture, clipping, cache, page actions; src/core/browser-pool.ts: existing pool.
 - src/types/index.ts: selector, darkMode and screenshot options.
@@ -49,5 +49,9 @@ Default localhost, no public deployment until authentication and hardened networ
 - [x] Windows Chromium and sandboxed Docker Compose runs passed. See [verification notes](MVP_ACCEPTANCE.md) for commands, results, and CI host limitations.
 - [x] The owner merged changes to `main` after review.
 
+## Release candidate scope
+
+Quick Capture is the default destination with saved branding, optional README framing, one-click capture and download, clipboard PNG copy, and repeat capture. Batch uses the same capture service with one active queue, a 10-URL limit, and ZIP export capped at 48 MiB. SQLite stores named image presets with per-ratio watermark rules and a brand logo library. [Current verification and limitations](MVP_ACCEPTANCE.md)
+
 ## Git workflow
-Start from latest main after spec review. Work per task branch, consolidate into mvp/capture, open final PR into main for owner manual review. Do not force push or merge main automatically. Keep changes minimal, preserve upstream license/attribution, document deviations. Run commands autonomously within permitted workspace; no routine confirmation requests. 
+Start from the latest main. Merge dedicated feature branches into release/capture-mvp and open a pull request into main for owner review. Do not force push or merge main automatically. Keep changes minimal, preserve upstream license/attribution, document deviations. Run commands autonomously within permitted workspace; no routine confirmation requests.

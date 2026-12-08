@@ -8,6 +8,8 @@ import { publicAddress, repositoryUrl, targetUrl } from '../src/capture/input';
 import { controlNetwork, resolvePublic } from '../src/capture/network';
 import { cropGeometry, normalizeLogo, renderImage } from '../src/capture/images';
 import { defaultOverlay, edit, formats, ratios } from '../src/capture/schema';
+import { BatchQueue } from '../src/capture/batch';
+import { readmeOptions } from '../src/capture/schema';
 import { readmeClip } from '../src/capture/service';
 import { CaptureStore } from '../src/capture/store';
 
@@ -184,5 +186,118 @@ test('SQLite store persists logo, defaults and edits and collects owned files', 
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('batch queues one capture at a time, deduplicates, cancels pending and retries failures', async () => {
+  type Capture = ReturnType<CaptureStore['capture']>;
+  const pending = Promise.withResolvers<Capture>();
+  const retry = Promise.withResolvers<Capture>();
+  const third = Promise.withResolvers<Capture>();
+  const visited: string[] = [];
+  const queue = new BatchQueue((url) => {
+    visited.push(url);
+    return [pending, retry, third][visited.length - 1]!.promise;
+  });
+  const config = {
+    mode: 'auto',
+    theme: 'light',
+    readme: readmeOptions({}),
+    edit: edit({}),
+  } as const;
+  expect(() => queue.start(Array(11).fill('https://example.com/'), config)).toThrow('batch_limit');
+  const repo = 'https://github.com/octocat/Spoon-Knife';
+  const batch = queue.start(
+    [
+      repo,
+      repo.toLowerCase() + '/blob/main/README.md',
+      'http://127.0.0.1/',
+      'https://example.com/',
+    ],
+    config
+  );
+  expect(batch.duplicates).toBe(1);
+  expect(batch.items.map((item) => item.state)).toEqual(['running', 'invalid', 'pending']);
+  expect(visited).toEqual([repo]);
+  expect(() => queue.start([repo], config)).toThrow('batch_busy');
+  queue.cancel(batch.id);
+  pending.reject(new Error('Synthetic capture failure'));
+  await Bun.sleep(0);
+  expect(batch.active).toBe(false);
+  expect(batch.items.map((item) => item.state)).toEqual(['failed', 'invalid', 'cancelled']);
+  expect(() => queue.retry(batch.id, 2)).toThrow('batch_retry_unavailable');
+  queue.retry(batch.id, 0);
+  expect(batch.items[0]?.state).toBe('running');
+  retry.resolve({ id: 'fixture' } as Capture);
+  await Bun.sleep(0);
+  expect(batch.items[0]?.state).toBe('complete');
+  expect(visited).toEqual([repo, repo]);
+  const sequential = queue.start([repo], config);
+  third.resolve({ id: 'fixture2' } as Capture);
+  await Bun.sleep(0);
+  expect(sequential.items[0]?.capture?.id).toBe('fixture2');
+  await queue.close();
+});
+
+test('named presets retain ratio watermarks and logo ownership across restart', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'capture-presets-'));
+  let store = new CaptureStore(directory);
+  try {
+    const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: '#0000' } })
+      .png()
+      .toBuffer();
+    const brand = store.createBrand('Primary', png, defaultOverlay);
+    const other = store.createBrand('Other', png, defaultOverlay);
+    const { id: logoId } = store.addLogo(brand.id, 'Alternate', png).logos[0]!;
+    const config = edit({
+      brandId: brand.id,
+      logoId,
+      ratio: '4:3',
+      overlay: { position: 'top-left' },
+    });
+    const preset = store.savePreset(undefined, 'Social', config, {
+      '4:3': config.overlay,
+      '1:1': { ...defaultOverlay, position: 'custom', x: 0.25, y: 0.75 },
+    });
+    store.updateSettings({ defaultPresetId: preset.id });
+    expect(() => store.logo(other.id, logoId)).toThrow('logo_missing');
+    expect(() => store.savePreset(undefined, 'social', config, {})).toThrow('preset_name_taken');
+    store.close();
+    store = new CaptureStore(directory);
+    expect(store.settings().defaultPresetId).toBe(preset.id);
+    expect(store.initialEdit()).toMatchObject({ brandId: brand.id, logoId, ratio: '4:3' });
+    expect(store.initialEdit(undefined, preset.id, '1:1').overlay).toMatchObject({
+      position: 'custom',
+      x: 0.25,
+      y: 0.75,
+    });
+    expect(store.initialEdit(other.id, preset.id).logoId).toBeUndefined();
+    store.deleteLogo(brand.id, logoId);
+    expect(store.initialEdit().logoId).toBeUndefined();
+    store.deletePreset(preset.id);
+    expect(store.settings().defaultPresetId).toBeNull();
+  } finally {
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('README framing accepts bounded integer pixel offsets and rejects unsupported options', () => {
+  expect(readmeOptions({ top: -20, bottom: 10, header: true })).toMatchObject({
+    top: -20,
+    bottom: 10,
+    height: 10000,
+    header: true,
+    section: false,
+  });
+  for (const input of [
+    { height: 1 },
+    { height: 10001 },
+    { top: 1.5 },
+    { bottom: -513 },
+    { section: 'yes' },
+    { title: true },
+  ]) {
+    expect(() => readmeOptions(input)).toThrow('invalid_fields');
   }
 });

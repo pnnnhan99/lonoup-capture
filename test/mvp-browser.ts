@@ -6,6 +6,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import puppeteer, { type Browser, type Page } from 'puppeteer';
 import sharp from 'sharp';
+import { unzipSync } from 'fflate';
+import type { BatchRecord } from '../src/capture/batch';
+import type { CaptureStore } from '../src/capture/store';
 import type { Edit } from '../src/capture/schema';
 
 const dir = mkdtempSync(join(tmpdir(), 'lonoup-browser-'));
@@ -90,6 +93,32 @@ async function capture(page: Page, theme: string) {
   };
 }
 
+async function click(page: Page, selector: string) {
+  try {
+    await page.waitForSelector(selector, { visible: true, timeout: 7000 });
+    await page.$eval(selector, (element) => element.scrollIntoView({ block: 'center' }));
+    await page.locator(selector).setTimeout(10000).click();
+  } catch (error) {
+    const state = await page.evaluate(
+      (target) => ({
+        disabled: (document.querySelector(target) as HTMLButtonElement | null)?.disabled,
+        dialogs: Array.from(document.querySelectorAll('dialog')).map(({ id, open }) => ({
+          id,
+          open,
+        })),
+        section: document.querySelector('[aria-current=page]')?.textContent?.trim(),
+        editorDisabled: (document.getElementById('editor-controls') as HTMLFieldSetElement)
+          .disabled,
+      }),
+      selector
+    );
+    throw new Error(
+      'Browser acceptance could not click ' + selector + ' ' + JSON.stringify(state),
+      { cause: error }
+    );
+  }
+}
+
 let server = start();
 let browser: Browser | undefined;
 try {
@@ -98,6 +127,7 @@ try {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => {
     pageErrors.push(String(error));
+    console.error('Browser page error:', error);
   });
   await page.setViewport({ width: 1365, height: 900 });
   await ready(page);
@@ -129,6 +159,7 @@ try {
     'default logo changed image pixels'
   );
 
+  await page.click('#advanced-editor > summary');
   await page.select('#ratio', '1:1');
   await page.select('#logo-position', 'top-left');
   await page.evaluate(() => {
@@ -260,6 +291,13 @@ try {
   });
   assert.equal(blocked.status, 422);
   assert.deepEqual(await blocked.json(), { error: 'blocked_target' });
+  const framed = await fetch(base + '/api/v1/captures', {
+    method: 'POST',
+    body: JSON.stringify({ url: repo, theme: 'light', readme: { top: 12, bottom: -7 } }),
+    headers: { 'content-type': 'application/json' },
+  });
+  assert.equal(framed.status, 201);
+  assert.equal((await framed.json()).height, light.height - 19);
   await page.$eval('#source-url', (element) => {
     (element as HTMLInputElement).value = '';
   });
@@ -276,6 +314,247 @@ try {
   assert.equal((await overviewResponse.json()).mode, 'overview');
   assert.deepEqual(pageErrors, []);
 
+  await page.setViewport({ width: 1365, height: 900 });
+  // Leaving mobile emulation can reload Chromium's document.
+  await page.waitForSelector('#logo-position option');
+  await click(page, '[data-view=history]');
+  await click(page, '#history-list article button');
+
+  await click(page, '[data-view=brands]');
+  await click(page, '#brand-list article button');
+  await page.type('#extra-logo-name', 'Alternate');
+  await (await page.$('input#extra-logo-file'))!.uploadFile(logoFile);
+  await click(page, '#add-logo');
+  await page.waitForFunction(() =>
+    document.querySelector('#logo-list')?.textContent?.includes('Alternate')
+  );
+  await click(page, '#cancel-brand');
+  await click(page, '[data-view=capture]');
+  if (!(await page.$eval('#advanced-editor', (node) => (node as HTMLDetailsElement).open))) {
+    await click(page, '#advanced-editor > summary');
+  }
+  await page.select('#editor-brand', dark.editor.brandId!);
+  await page.waitForSelector('#editor-logo option:nth-child(2)');
+  const alternate = await page.$eval(
+    '#editor-logo',
+    (node) => (node as HTMLSelectElement).options[1]!.value
+  );
+  await page.select('#editor-logo', alternate);
+  await page.select('#drag-mode', 'logo');
+  await page.waitForSelector('#canvas[aria-busy=false] #preview-image:not([hidden])');
+  await page.$eval('#preview-image', (image) => image.scrollIntoView({ block: 'center' }));
+  const imageBox = await (await page.$('#preview-image'))!.boundingBox();
+  assert.ok(imageBox);
+  await page.mouse.move(imageBox.x + imageBox.width * 0.4, imageBox.y + imageBox.height * 0.4);
+  await page.mouse.down();
+  await page.mouse.move(imageBox.x + imageBox.width * 0.6, imageBox.y + imageBox.height * 0.6);
+  await page.mouse.up();
+  assert.equal(
+    await page.$eval('#logo-position', (node) => (node as HTMLSelectElement).value),
+    'custom'
+  );
+  await page.select('#drag-mode', '');
+  await page.select('#ratio', '1:1');
+  await page.select('#logo-position', 'top-left');
+  await page.select('#format', 'png');
+  await page.waitForSelector('#canvas[aria-busy=false]');
+  await click(page, '#manage-preset');
+  await page.waitForSelector('#preset-dialog[open]', { timeout: 7000 });
+  await page.type('#preset-name', 'Release preset');
+  await click(page, '#create-preset');
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLDialogElement>('#preset-dialog')?.open
+  );
+  const presetId = await page.$eval('#editor-preset', (node) => (node as HTMLSelectElement).value);
+  assert.ok(presetId);
+  await page.select('#ratio', '16:9');
+  await page.select('#logo-position', 'top-right');
+  await page.waitForSelector('#canvas[aria-busy=false]');
+  await click(page, '#manage-preset');
+  await page.waitForSelector('#preset-dialog[open]', { timeout: 7000 });
+  await click(page, '#update-preset');
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLDialogElement>('#preset-dialog')?.open
+  );
+  await page.select('#ratio', '1:1');
+  assert.equal(
+    await page.$eval('#logo-position', (node) => (node as HTMLSelectElement).value),
+    'top-left'
+  );
+
+  await click(page, '[data-view=settings]');
+  await page.select('#language', 'en');
+  await page.select('#default-preset', presetId);
+  await click(page, '#settings-form button');
+  await page.waitForFunction(() => document.documentElement.lang === 'en');
+  await click(page, '[data-view=capture]');
+  await page.$eval('#source-url', (node) => {
+    (node as HTMLInputElement).value = 'https://github.com/sindresorhus/awesome';
+  });
+  await page.select('#capture-mode', 'auto');
+  await click(page, '#readme-options > summary');
+  await page.$eval('#readme-height', (node) => {
+    (node as HTMLInputElement).value = '240';
+  });
+  await click(page, '#readme-header');
+  await click(page, '#readme-section');
+  const quickResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/captures') && response.request().method() === 'POST'
+  );
+  const quickDownload = page.waitForResponse((response) => response.url().endsWith('/export'));
+  await click(page, '#capture-download');
+  const [quick, downloadResponse] = await Promise.all([quickResponse, quickDownload]);
+  assert.equal(quick.status(), 201, await quick.text());
+  assert.equal(downloadResponse.status(), 200);
+  const quickCapture = (await quick.json()) as ReturnType<CaptureStore['capture']>;
+  assert.ok(quickCapture.height <= 240);
+  assert.equal(quickCapture.mode, 'readme');
+  assert.equal(quickCapture.editor.brandId, dark.editor.brandId);
+  assert.equal(quickCapture.editor.logoId, alternate);
+  assert.equal(quickCapture.editor.ratio, '16:9');
+  const quickFilename = downloadResponse
+    .headers()
+    ['content-disposition']?.match(/filename="([^"]+)"/)?.[1];
+  assert.match(quickFilename ?? '', /^sindresorhus-awesome-readme-dark-.*[.]png$/);
+  await page.waitForFunction(
+    () => document.querySelector('#status')?.textContent === 'Download started.'
+  );
+  for (
+    let i = 0;
+    i < 50 && !(quickFilename && readdirSync(downloadDir).includes(quickFilename));
+    i++
+  ) {
+    await Bun.sleep(100);
+  }
+  assert.ok(
+    quickFilename && readdirSync(downloadDir).includes(quickFilename),
+    'quick download reached the browser download directory'
+  );
+
+  await browser
+    .defaultBrowserContext()
+    .overridePermissions(base, ['clipboard-read', 'clipboard-sanitized-write']);
+  await click(page, '#copy-image');
+  await page.waitForFunction(
+    () => document.querySelector('#status')?.textContent === 'Image copied.'
+  );
+  const clipboard = await page.evaluate(async () => {
+    const item = (await navigator.clipboard.read()).find((item) =>
+      item.types.includes('image/png')
+    );
+    return item
+      ? Array.from(new Uint8Array(await (await item.getType('image/png')).arrayBuffer()))
+      : [];
+  });
+  const copied = await sharp(Buffer.from(clipboard)).metadata();
+  assert.equal(copied.format, 'png');
+  const renderedQuick = await sharp(readFileSync(join(downloadDir, quickFilename!))).metadata();
+  assert.equal(copied.width, renderedQuick.width);
+  assert.equal(copied.height, renderedQuick.height);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        write: () =>
+          Promise.reject(new DOMException('Clipboard permission denied', 'NotAllowedError')),
+      },
+    });
+  });
+  const fallbackFile = join(downloadDir, quickFilename!);
+  rmSync(fallbackFile);
+  await click(page, '#copy-image');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#status')?.textContent === 'Clipboard unavailable. Image downloaded.'
+  );
+  for (let i = 0; i < 100 && !readdirSync(downloadDir).includes(quickFilename!); i++) {
+    await Bun.sleep(100);
+  }
+  assert.equal((await sharp(readFileSync(fallbackFile)).metadata()).format, 'png');
+  await page.evaluate(async (url) => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    await navigator.clipboard.writeText(url);
+  }, repo);
+  await click(page, '#paste-url');
+  await page.waitForFunction(
+    (url) => document.querySelector<HTMLInputElement>('#source-url')?.value === url,
+    {},
+    repo
+  );
+  const again = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/captures') && response.request().method() === 'POST'
+  );
+  await click(page, '#capture-again');
+  const repeated = await again;
+  assert.equal(repeated.status(), 201, await repeated.text());
+  const repeatRecord = await repeated.json();
+  assert.equal(repeatRecord.url, quickCapture.url);
+  assert.equal(repeatRecord.height, quickCapture.height);
+
+  await click(page, '[data-view=batch]');
+  await page.select('#batch-preset', presetId);
+  await page.select('#batch-theme', 'light');
+  await page.type(
+    '#batch-urls',
+    [
+      repo,
+      repo.toLowerCase() + '/blob/main/README.md',
+      'invalid',
+      'https://github.com/sindresorhus/awesome',
+      'https://github.com/octocat/octocat.github.io',
+    ].join('\n')
+  );
+  await click(page, '#batch-start');
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll('#batch-list [data-state=complete]').length === 2 &&
+      document.querySelectorAll('#batch-list [data-state=failed]').length === 1,
+    { timeout: 65000 }
+  );
+  const batch = (await (await fetch(base + '/api/v1/batches')).json()) as BatchRecord;
+  assert.equal(batch.duplicates, 1);
+  assert.equal(batch.items.filter((item) => item.state === 'invalid').length, 1);
+  assert.equal(batch.items[0]?.capture?.editor.logoId, alternate);
+  assert.match(batch.items[0]?.capture?.url ?? '', /Spoon-Knife$/);
+  const retry = page.waitForResponse((response) => response.url().endsWith('/retry'));
+  await click(page, '#batch-list [data-action=batchRetry]');
+  assert.equal((await retry).status(), 200);
+  await page.waitForFunction(() => document.querySelector('#batch-list [data-state=failed]'));
+  await page.waitForFunction(
+    () => !document.querySelector<HTMLButtonElement>('#batch-zip')?.disabled
+  );
+  const zip = page.waitForResponse((response) => response.url().endsWith('/zip'));
+  await click(page, '#batch-zip');
+  const zipResponse = await zip;
+  assert.equal(zipResponse.status(), 200);
+  const zipFilename = 'lonoup-batch-' + batch.id.slice(0, 8) + '.zip';
+  for (let i = 0; i < 100 && !readdirSync(downloadDir).includes(zipFilename); i++) {
+    await Bun.sleep(100);
+  }
+  assert.ok(
+    readdirSync(downloadDir).includes(zipFilename),
+    'Chromium downloaded the batch archive'
+  );
+  const entries = unzipSync(readFileSync(join(downloadDir, zipFilename)));
+  assert.equal(Object.keys(entries).length, 2);
+  assert.ok(Object.keys(entries).some((name) => name.startsWith('octocat-spoon-knife-')));
+  for (const image of Object.values(entries)) {
+    assert.equal((await sharp(image).metadata()).format, 'png');
+  }
+  const single = page.waitForResponse((response) => response.url().endsWith('/export'));
+  await click(page, '#batch-list [data-action=download]');
+  assert.equal((await single).status(), 200);
+  await click(page, '#batch-list [data-action=preview]');
+  await page.waitForFunction(() => !document.getElementById('capture')?.hidden);
+  await click(page, '[data-view=history]');
+  await page.waitForSelector('#history-list .history-thumbnail.loaded');
+  const batchIds = batch.items.flatMap((item) => item.capture?.id ?? []);
+  const records = (await (await fetch(base + '/api/v1/captures')).json()) as { id: string }[];
+  assert.ok(batchIds.every((id) => records.some((record) => id === record.id)));
+  assert.deepEqual(pageErrors, []);
+
   const agent = new Client({ name: 'capture-acceptance', version: '1.0.0' });
   let exportPath: string | undefined;
   try {
@@ -287,35 +566,59 @@ try {
       })
     );
     const { tools } = await agent.listTools();
-    assert.ok(tools.some((tool) => tool.name === 'export_capture'));
+    assert.ok(tools.some((tool) => tool.name === 'list_presets'));
+    const presets = await agent.callTool({ name: 'list_presets', arguments: {} });
+    assert.ok(
+      (presets.structuredContent as { presets: { id: string }[] }).presets.some(
+        (item) => item.id === presetId
+      )
+    );
+    const unknown = await agent.callTool({
+      name: 'capture_image',
+      arguments: { url: repo, unexpected: true },
+    });
+    assert.equal(unknown.isError, true);
     const rejected = await agent.callTool({
       name: 'capture_image',
       arguments: { url: 'http://127.0.0.1/' },
     });
     assert.equal(rejected.isError, true);
-    assert.match(JSON.stringify(rejected.content), /blocked_target/);
+    assert.equal(
+      (rejected.structuredContent as { error: { code: string } }).error.code,
+      'blocked_target'
+    );
     const captured = await agent.callTool({
       name: 'capture_image',
-      arguments: { url: repo, mode: 'readme', theme: 'dark' },
+      arguments: {
+        url: repo,
+        mode: 'readme',
+        theme: 'dark',
+        brandId: dark.editor.brandId,
+        presetId,
+      },
     });
     assert.ok(!captured.isError, JSON.stringify(captured.content));
     const { capture } = captured.structuredContent as { capture: { id: string; editor: Edit } };
     assert.equal(capture.editor.brandId, dark.editor.brandId);
+    assert.equal(capture.editor.logoId, alternate);
     const exported = await agent.callTool({
       name: 'export_capture',
-      arguments: { captureId: capture.id, ratio: '1:1', format: 'webp' },
+      arguments: { captureId: capture.id, ratio: '1:1', format: 'webp', presetId },
     });
     assert.ok(!exported.isError, JSON.stringify(exported.content));
     exportPath = (exported.structuredContent as { path: string }).path;
     const info = await sharp(readFileSync(exportPath)).metadata();
     assert.equal(info.format, 'webp');
     assert.equal(info.width, info.height);
+    assert.match(exportPath, /octocat-spoon-knife-.*[.]webp$/);
+    const saved = await (await fetch(base + '/api/v1/captures/' + capture.id)).json();
+    assert.equal(saved.editor.overlay.position, 'top-left');
   } finally {
     await agent.close();
     if (exportPath) rmSync(exportPath, { force: true });
   }
   console.log(
-    'Browser acceptance passed: real GitHub themes, brand reuse after restart, crop and download parity, history, mobile, localization, request boundary, and MCP capture and export.'
+    'Browser acceptance passed: Quick Capture, GitHub themes and framing, presets and logos, PNG clipboard and fallback, Batch and ZIP, preview parity, history, mobile, request boundaries and MCP.'
   );
 } finally {
   try {

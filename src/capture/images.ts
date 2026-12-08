@@ -71,7 +71,11 @@ export async function renderImage(
   const image = sharp(original, { limitInputPixels: MAX_PIXELS });
   const { width, height } = await image.metadata();
   const crop = cropGeometry(width, height, config);
-  image.extract(crop);
+  const full = crop.width === width && crop.height === height;
+  if (full && (!logo || config.overlay.opacity === 0) && (preview || config.format === 'png')) {
+    return original;
+  }
+  if (!full) image.extract(crop);
 
   if (logo && config.overlay.opacity > 0) {
     const { position, opacity, size, padding } = config.overlay;
@@ -90,22 +94,29 @@ export async function renderImage(
     }
     const raw = { width: resized.info.width, height: resized.info.height, channels: 4 as const };
     const left =
-      position === 'center'
-        ? Math.floor((crop.width - raw.width) / 2)
-        : position.endsWith('left')
-          ? inset
-          : crop.width - inset - raw.width;
+      position === 'custom'
+        ? inset + Math.round((crop.width - 2 * inset - raw.width) * (config.overlay.x ?? 0.5))
+        : position === 'center'
+          ? Math.floor((crop.width - raw.width) / 2)
+          : position.endsWith('left')
+            ? inset
+            : crop.width - inset - raw.width;
     const top =
-      position === 'center'
-        ? Math.floor((crop.height - raw.height) / 2)
-        : position.startsWith('top')
-          ? inset
-          : crop.height - inset - raw.height;
+      position === 'custom'
+        ? inset + Math.round((crop.height - 2 * inset - raw.height) * (config.overlay.y ?? 0.5))
+        : position === 'center'
+          ? Math.floor((crop.height - raw.height) / 2)
+          : position.startsWith('top')
+            ? inset
+            : crop.height - inset - raw.height;
     image.composite([{ input: resized.data, raw, left, top }]);
   }
 
   if (preview || config.format === 'png') return image.png().toBuffer();
   if (config.format === 'webp') return image.webp({ quality: 92 }).toBuffer();
+  if (!logo || config.overlay.opacity === 0) {
+    return image.flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();
+  }
   // Flatten after compositing so alpha in either layer has a predictable background.
   const composite = await image.png().toBuffer();
   return sharp(composite).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer();

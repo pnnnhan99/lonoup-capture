@@ -1,10 +1,19 @@
 import { copy } from './locale';
+import { createBatchView } from './batch';
 import type { CaptureStore } from '../src/capture/store';
-import type { Edit, Overlay } from '../src/capture/schema';
+import type { Edit, Overlay, ReadmeOptions } from '../src/capture/schema';
 
 type Brand = ReturnType<CaptureStore['brand']>;
 type Capture = ReturnType<CaptureStore['capture']>;
 type Settings = ReturnType<CaptureStore['settings']>;
+type Preset = ReturnType<CaptureStore['preset']>;
+type CaptureOptions = {
+  url: string;
+  mode: string;
+  theme: string;
+  readme: ReadmeOptions;
+  edit?: Edit;
+};
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const input = (id: string) => el<HTMLInputElement>(id);
@@ -14,7 +23,7 @@ const editor = el<HTMLFieldSetElement>('editor-controls');
 const brandDialog = el<HTMLDialogElement>('brand-dialog');
 const deleteDialog = el<HTMLDialogElement>('delete-dialog');
 const defaults: Overlay = { position: 'bottom-right', size: 0.18, opacity: 1, padding: 0.04 };
-const positions = ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right'];
+const positions = ['top-left', 'top-right', 'center', 'bottom-left', 'bottom-right', 'custom'];
 let settings: Settings = {
   language: 'en',
   appearance: 'system',
@@ -22,8 +31,16 @@ let settings: Settings = {
   captureMode: 'auto',
   defaultBrandId: null,
   defaultEdit: null,
+  defaultPresetId: null,
 };
 let brands: Brand[] = [];
+let presets: Preset[] = [];
+let activePreset: Preset | undefined;
+let lastCapture: CaptureOptions | undefined;
+let overlayPoint: Pick<Overlay, 'x' | 'y'> = {};
+let initialized = false;
+let capturePending = false;
+let outputPending = false;
 let history: Capture[] = [];
 let current: Capture | undefined;
 let editing: Brand | undefined;
@@ -81,6 +98,25 @@ function fillBrands(id: string, value: string | null) {
   control.value = value && brands.some((brand) => brand.id === value) ? value : '';
 }
 
+function fillPresets(id: string, value = '') {
+  const control = select(id);
+  control.replaceChildren(
+    new Option(t('none'), ''),
+    ...presets.map((preset) => new Option(preset.name, preset.id))
+  );
+  control.value = presets.some((preset) => preset.id === value) ? value : '';
+}
+
+function fillLogos(logoId?: string) {
+  const logos = brands.find((brand) => brand.id === select('editor-brand').value)?.logos ?? [];
+  select('editor-logo').replaceChildren(
+    new Option(t('primaryLogo'), ''),
+    ...logos.map((logo) => new Option(logo.name, logo.id))
+  );
+  select('editor-logo').value = logos.some((logo) => logo.id === logoId) ? logoId! : '';
+  el('logo-select-label').hidden = !logos.length;
+}
+
 function localize() {
   document.documentElement.lang = settings.language;
   document.documentElement.dataset.appearance = settings.appearance;
@@ -94,10 +130,13 @@ function localize() {
     control.value = value;
   }
   fillBrands('editor-brand', select('editor-brand').value);
+  fillPresets('editor-preset', activePreset?.id);
+  fillLogos(select('editor-logo').value);
   if (current) el('preview-mode').textContent = t(current.mode);
   notice(status, statusError);
   renderBrands();
   renderHistory();
+  batchView.render();
 }
 
 function syncSettings() {
@@ -105,6 +144,7 @@ function syncSettings() {
   select('appearance').value = settings.appearance;
   select('default-theme').value = settings.theme;
   fillBrands('default-brand', settings.defaultBrandId);
+  fillPresets('default-preset', settings.defaultPresetId ?? '');
 }
 
 async function navigate(view: string) {
@@ -117,6 +157,10 @@ async function navigate(view: string) {
     else button.removeAttribute('aria-current');
   });
   if (view === 'settings') syncSettings();
+  if (view === 'batch') {
+    syncBatchChoices();
+    void batchView.refresh();
+  }
   if (view === 'history') {
     try {
       history = await json<Capture[]>('captures');
@@ -129,6 +173,7 @@ async function navigate(view: string) {
 
 function applyOverlay(prefix: string, value: Overlay, scale = 1) {
   select(prefix + '-position').value = value.position;
+  if (prefix === 'logo') overlayPoint = { x: value.x, y: value.y };
   for (const key of ['size', 'opacity', 'padding'] as const) {
     input(prefix + '-' + key).value = String(
       scale === 1 ? value[key] : Math.round(value[key] * scale)
@@ -139,6 +184,7 @@ function applyOverlay(prefix: string, value: Overlay, scale = 1) {
 function readOverlay(prefix: string, scale = 1): Overlay {
   return {
     position: select(prefix + '-position').value as Overlay['position'],
+    ...(prefix === 'logo' && select('logo-position').value === 'custom' ? overlayPoint : {}),
     size: input(prefix + '-size').valueAsNumber / scale,
     opacity: input(prefix + '-opacity').valueAsNumber / scale,
     padding: input(prefix + '-padding').valueAsNumber / scale,
@@ -148,6 +194,7 @@ function readOverlay(prefix: string, scale = 1): Overlay {
 function readEdit(): Edit {
   return {
     brandId: select('editor-brand').value || null,
+    ...(select('editor-logo').value ? { logoId: select('editor-logo').value } : {}),
     ratio: select('ratio').value as Edit['ratio'],
     format: select('format').value as Edit['format'],
     zoom: input('zoom').valueAsNumber,
@@ -160,6 +207,7 @@ function readEdit(): Edit {
 function applyEdit(value: Edit) {
   el('edit-save-status').textContent = '';
   fillBrands('editor-brand', value.brandId);
+  fillLogos(value.logoId);
   select('ratio').value = value.ratio;
   select('format').value = value.format;
   input('zoom').value = String(value.zoom);
@@ -169,8 +217,12 @@ function applyEdit(value: Edit) {
   schedulePreview();
 }
 
-function setCapture(capture: Capture) {
+function setCapture(capture: Capture, preset?: Preset, render = true) {
   current = capture;
+  activePreset = preset;
+  fillPresets('editor-preset', preset?.id);
+  el('result-actions').hidden = false;
+  el('capture-again').hidden = !lastCapture;
   editor.disabled = false;
   el<HTMLButtonElement>('reset').disabled = false;
   el('preview-caption').hidden = false;
@@ -178,6 +230,7 @@ function setCapture(capture: Capture) {
   el('preview-mode').textContent = t(capture.mode);
   preview.alt = capture.title;
   applyEdit(capture.editor);
+  if (!render) clearTimeout(timer);
 }
 
 let previewVersion = 0;
@@ -208,15 +261,7 @@ async function renderPreview() {
   try {
     const response = await request('captures/' + current.id + '/preview', 'POST', readEdit());
     const blob = await response.blob();
-    if (version !== previewVersion) return;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(blob);
-    preview.src = previewUrl;
-    await preview.decode();
-    if (version !== previewVersion) return;
-    preview.hidden = false;
-    el('empty-preview').hidden = true;
-    el('dimensions').textContent = preview.naturalWidth + ' × ' + preview.naturalHeight + ' px';
+    await showPreview(blob, version);
   } catch (error) {
     if (version === previewVersion) notice(failure(error), true);
   } finally {
@@ -226,29 +271,122 @@ async function renderPreview() {
   }
 }
 
-async function capturePage() {
-  const button = el<HTMLButtonElement>('capture-button');
-  if (button.disabled) return;
-  button.disabled = true;
-  el('capture-icon').classList.add('spinner');
+function readOptions(): CaptureOptions {
+  return {
+    url: input('source-url').value.trim(),
+    mode: select('capture-mode').value,
+    theme: select('capture-theme').value,
+    readme: {
+      height: input('readme-height').valueAsNumber,
+      top: input('readme-top').valueAsNumber,
+      bottom: input('readme-bottom').valueAsNumber,
+      section: input('readme-section').checked,
+      header: input('readme-header').checked,
+    },
+  };
+}
+
+function restoreOptions(options: Partial<CaptureOptions>) {
+  if (options.url) input('source-url').value = options.url;
+  select('capture-mode').value = options.mode ?? settings.captureMode;
+  select('capture-theme').value = options.theme ?? settings.theme;
+  if (options.readme) {
+    input('readme-height').value = String(options.readme.height);
+    input('readme-top').value = String(options.readme.top);
+    input('readme-bottom').value = String(options.readme.bottom);
+    input('readme-section').checked = options.readme.section;
+    input('readme-header').checked = options.readme.header;
+  }
+}
+
+function rememberOptions(options: CaptureOptions) {
+  try {
+    localStorage.setItem(
+      'capture-options',
+      JSON.stringify({ mode: options.mode, theme: options.theme, readme: options.readme })
+    );
+  } catch {
+    // Storage can be unavailable in private sessions.
+  }
+}
+
+function syncActions() {
+  for (const id of ['capture-button', 'capture-download', 'capture-again', 'overview-button']) {
+    el<HTMLButtonElement>(id).disabled = !initialized || capturePending || outputPending;
+  }
+  for (const id of ['download', 'copy-image']) {
+    el<HTMLButtonElement>(id).disabled = capturePending || outputPending;
+  }
+  el('capture-icon').classList.toggle('spinner', capturePending);
+}
+
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+async function exportImage(id: string, config: Edit) {
+  const response = await request('captures/' + id + '/export', 'POST', config);
+  return {
+    blob: await response.blob(),
+    filename:
+      response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ??
+      'capture.' + config.format,
+  };
+}
+
+async function showPreview(blob: Blob, version: number) {
+  if (version !== previewVersion) return;
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(blob);
+  preview.src = previewUrl;
+  await preview.decode();
+  if (version !== previewVersion) return;
+  preview.hidden = false;
+  el('empty-preview').hidden = true;
+  el('dimensions').textContent = preview.naturalWidth + ' × ' + preview.naturalHeight + ' px';
+}
+
+async function capturePage(download = false, options = readOptions()) {
+  if (!initialized || capturePending || outputPending) return;
+  capturePending = true;
+  syncActions();
   el('fallback').hidden = true;
   notice('capturing');
   try {
-    const capture = await json<Capture>('captures', 'POST', {
-      url: input('source-url').value,
-      mode: select('capture-mode').value,
-      theme: select('capture-theme').value,
-    });
-    setCapture(capture);
-    notice('captured');
+    const capture = await json<Capture>('captures', 'POST', options);
+    rememberOptions(options);
+    lastCapture = { ...options, edit: capture.editor };
+    const preset = presets.find((item) => item.id === settings.defaultPresetId);
+    if (download) {
+      const reuseExport = capture.editor.format === 'png';
+      setCapture(capture, preset, !reuseExport);
+      const exported = await exportImage(capture.id, capture.editor).catch((error: unknown) => {
+        if (reuseExport) schedulePreview();
+        throw error;
+      });
+      triggerDownload(exported.blob, exported.filename);
+      if (reuseExport) {
+        const version = previewVersion;
+        await showPreview(exported.blob, version);
+        if (version === previewVersion) el('canvas').setAttribute('aria-busy', 'false');
+      }
+    } else {
+      setCapture(capture, preset);
+    }
+    notice(download ? 'exported' : 'captured');
   } catch (error) {
     if (failure(error) === 'readme_missing') {
       notice();
       el('fallback').hidden = false;
     } else notice(failure(error), true);
   } finally {
-    button.disabled = false;
-    el('capture-icon').classList.remove('spinner');
+    capturePending = false;
+    syncActions();
   }
 }
 
@@ -281,7 +419,7 @@ function entry(title: string, description: string) {
   return { row, details, actions };
 }
 
-function confirmDelete(kind: 'Brand' | 'Capture', run: () => Promise<void>) {
+function confirmDelete(kind: 'Brand' | 'Capture' | 'Logo' | 'Preset', run: () => Promise<void>) {
   el('delete-title').textContent = t('delete' + kind);
   el('delete-description').textContent = t('delete' + kind + 'Hint');
   deleteDialog.returnValue = '';
@@ -337,8 +475,53 @@ function renderBrands() {
   }
 }
 
+const thumbnails = new Map<HTMLImageElement, string>();
+const visibleThumbnails = new Set<HTMLImageElement>();
+let loadingThumbnail = false;
+const observeHistory = new IntersectionObserver((entries) => {
+  for (const item of entries) {
+    if (item.isIntersecting) visibleThumbnails.add(item.target as HTMLImageElement);
+    else visibleThumbnails.delete(item.target as HTMLImageElement);
+  }
+  void loadThumbnails();
+});
+
+async function loadThumbnails() {
+  if (loadingThumbnail) return;
+  loadingThumbnail = true;
+  try {
+    for (const image of visibleThumbnails) {
+      const url = thumbnails.get(image);
+      if (image.isConnected && url) {
+        image.src = url;
+        try {
+          await image.decode();
+          image.classList.add('loaded');
+        } catch {
+          image.removeAttribute('src');
+        }
+      }
+      observeHistory.unobserve(image);
+      visibleThumbnails.delete(image);
+    }
+  } finally {
+    loadingThumbnail = false;
+  }
+}
+
+function openCapture(item: Capture) {
+  input('source-url').value = item.url;
+  select('capture-theme').value = item.theme;
+  select('capture-mode').value = item.mode;
+  void navigate('capture');
+  setCapture(item);
+}
+
 function renderHistory() {
   const list = el('history-list');
+  observeHistory.disconnect();
+  thumbnails.clear();
+  visibleThumbnails.clear();
   list.replaceChildren();
   if (!history.length) list.textContent = t('noHistory');
   const date = new Intl.DateTimeFormat(settings.language, {
@@ -354,15 +537,15 @@ function renderHistory() {
         item.width + ' × ' + item.height + ' px',
       ].join(' · ')
     );
+    const thumbnail = new Image(72, 45);
+    thumbnail.className = 'history-thumbnail';
+    thumbnail.alt = '';
+    row.prepend(thumbnail);
+    thumbnails.set(thumbnail, '/api/v1/captures/' + item.id + '/thumbnail');
+    observeHistory.observe(thumbnail);
     details.title = item.url;
     actions.append(
-      action('open', '↗', () => {
-        input('source-url').value = item.url;
-        select('capture-theme').value = item.theme;
-        select('capture-mode').value = item.mode;
-        void navigate('capture');
-        setCapture(item);
-      }),
+      action('open', '↗', () => openCapture(item)),
       action('delete', '×', () =>
         confirmDelete('Capture', async () => {
           await request('captures/' + item.id, 'DELETE');
@@ -370,6 +553,7 @@ function renderHistory() {
           renderHistory();
           if (current?.id !== item.id) return;
           current = undefined;
+          el('result-actions').hidden = true;
           previewVersion++;
           editor.disabled = true;
           el<HTMLButtonElement>('reset').disabled = true;
@@ -391,6 +575,7 @@ async function refreshBrands() {
   [brands, settings] = await Promise.all([json<Brand[]>('brands'), json<Settings>('settings')]);
   fillBrands('editor-brand', select('editor-brand').value);
   renderBrands();
+  fillLogos(select('editor-logo').value);
   if (current) schedulePreview();
 }
 
@@ -403,8 +588,175 @@ function openBrand(brand?: Brand) {
   input('brand-name').value = brand?.name ?? '';
   input('brand-file').required = !brand;
   if (brand) applyOverlay('brand', brand.overlay, 100);
-  brandDialog.showModal();
+  el<HTMLFormElement>('logo-library').reset();
+  el('logo-error').hidden = true;
+  renderLogoLibrary();
+  if (!brandDialog.open) brandDialog.showModal();
 }
+
+function namedLogoForm(name: string, logo: File) {
+  const form = new FormData();
+  form.set('name', name);
+  form.set('logo', logo);
+  return form;
+}
+
+function renderLogoLibrary() {
+  el('logo-library').hidden = !editing;
+  const list = el('logo-list');
+  list.replaceChildren();
+  for (const logo of editing?.logos ?? []) {
+    const brandId = editing!.id;
+    const row = document.createElement('div');
+    row.className = 'logo-row';
+    const image = new Image(36, 36);
+    image.alt = '';
+    image.src = '/api/v1/brands/' + brandId + '/logos/' + logo.id;
+    const title = document.createElement('span');
+    title.textContent = logo.name;
+    const remove = action('delete', '×', () =>
+      confirmDelete('Logo', async () => {
+        await request('brands/' + brandId + '/logos/' + logo.id, 'DELETE');
+        await refreshBrands();
+        editing = brands.find((brand) => brand.id === brandId);
+        renderLogoLibrary();
+      })
+    );
+    row.append(image, title, remove);
+    list.append(row);
+  }
+}
+
+el<HTMLFormElement>('logo-library').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const brandId = editing?.id;
+  const file = input('extra-logo-file').files?.[0];
+  const button = el<HTMLButtonElement>('add-logo');
+  const error = el('logo-error');
+  if (!brandId || !file || button.disabled) return;
+  button.disabled = true;
+  error.hidden = true;
+  try {
+    await request(
+      'brands/' + brandId + '/logo-library',
+      'POST',
+      namedLogoForm(input('extra-logo-name').value, file)
+    );
+    await refreshBrands();
+    editing = brands.find((brand) => brand.id === brandId);
+    el<HTMLFormElement>('logo-library').reset();
+    renderLogoLibrary();
+  } catch (problem) {
+    error.textContent = t(failure(problem));
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const presetDialog = el<HTMLDialogElement>('preset-dialog');
+el('manage-preset').addEventListener('click', () => {
+  input('preset-name').value = activePreset?.name ?? '';
+  el('preset-error').hidden = true;
+  el('update-preset').hidden = !activePreset;
+  el('delete-preset').hidden = !activePreset;
+  presetDialog.showModal();
+});
+el('cancel-preset').addEventListener('click', () => presetDialog.close());
+
+async function modifyPreset(work: () => Promise<Preset | undefined>) {
+  const buttons = ['create-preset', 'update-preset', 'delete-preset'].map((id) =>
+    el<HTMLButtonElement>(id)
+  );
+  if (buttons.some((button) => button.disabled)) return;
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    activePreset = await work();
+    [presets, settings] = await Promise.all([
+      json<Preset[]>('presets'),
+      json<Settings>('settings'),
+    ]);
+    fillPresets('editor-preset', activePreset?.id);
+    presetDialog.close();
+    notice('saved');
+  } catch (error) {
+    el('preset-error').textContent = t(failure(error));
+    el('preset-error').hidden = false;
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+el('preset-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const updating = (event as SubmitEvent).submitter?.id === 'update-preset' && activePreset;
+  const config = readEdit();
+  void modifyPreset(() =>
+    json<Preset>(updating ? 'presets/' + updating.id : 'presets', updating ? 'PATCH' : 'POST', {
+      name: input('preset-name').value,
+      edit: config,
+      overlays: { ...(activePreset?.overlays ?? {}), [config.ratio]: config.overlay },
+    })
+  );
+});
+el('delete-preset').addEventListener('click', () => {
+  const id = activePreset?.id;
+  if (!id) return;
+  confirmDelete('Preset', async () => {
+    await request('presets/' + id, 'DELETE');
+    [presets, settings] = await Promise.all([
+      json<Preset[]>('presets'),
+      json<Settings>('settings'),
+    ]);
+    activePreset = undefined;
+    fillPresets('editor-preset');
+    presetDialog.close();
+  });
+});
+
+const canvas = el('canvas');
+const clamp = (value: number) => Math.min(1, Math.max(0, value));
+let drag: { id: number; startX: number; startY: number; x: number; y: number } | undefined;
+canvas.addEventListener('pointerdown', (event) => {
+  const mode = select('drag-mode').value;
+  if (
+    event.target !== preview ||
+    !mode ||
+    event.button !== 0 ||
+    (mode === 'logo' && !readEdit().brandId)
+  ) {
+    return;
+  }
+  canvas.setPointerCapture(event.pointerId);
+  drag = {
+    id: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    x: input('crop-x').valueAsNumber,
+    y: input('crop-y').valueAsNumber,
+  };
+  if (mode === 'logo') movePreview(event);
+});
+function movePreview(event: PointerEvent) {
+  if (event.pointerId !== drag?.id) return;
+  const rect = preview.getBoundingClientRect();
+  if (select('drag-mode').value === 'crop') {
+    input('crop-x').value = String(clamp(drag.x - (event.clientX - drag.startX) / rect.width));
+    input('crop-y').value = String(clamp(drag.y - (event.clientY - drag.startY) / rect.height));
+  } else {
+    overlayPoint = {
+      x: clamp((event.clientX - rect.left) / rect.width),
+      y: clamp((event.clientY - rect.top) / rect.height),
+    };
+    select('logo-position').value = 'custom';
+  }
+  el('edit-save-status').textContent = '';
+  schedulePreview();
+}
+canvas.addEventListener('pointermove', movePreview);
+canvas.addEventListener('lostpointercapture', () => {
+  drag = undefined;
+});
 
 document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -413,7 +765,23 @@ document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => 
 });
 el('capture-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  void capturePage();
+  void capturePage((event as SubmitEvent).submitter?.id === 'capture-download');
+});
+el('capture-again').addEventListener('click', () => {
+  if (!lastCapture) return;
+  restoreOptions(lastCapture);
+  void capturePage(false, lastCapture);
+});
+el('paste-url').addEventListener('click', async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    if (text) input('source-url').value = text;
+    el('fallback').hidden = true;
+    input('source-url').focus();
+  } catch {
+    input('source-url').focus();
+    notice('clipboardPasteError', true);
+  }
 });
 el('overview-button').addEventListener('click', () => {
   select('capture-mode').value = 'overview';
@@ -424,7 +792,26 @@ input('source-url').addEventListener('input', () => {
 });
 editor.addEventListener('input', (event) => {
   el('edit-save-status').textContent = '';
+  if (event.target === select('drag-mode')) {
+    el('canvas').dataset.drag = select('drag-mode').value;
+    return;
+  }
+  if (event.target === select('editor-preset')) {
+    activePreset = presets.find((preset) => preset.id === select('editor-preset').value);
+    if (activePreset) {
+      const { edit, overlays } = activePreset;
+      applyEdit({ ...edit, overlay: overlays[edit.ratio] ?? edit.overlay });
+    }
+    return;
+  }
+  if (event.target === select('ratio') && activePreset) {
+    const rule = activePreset.overlays[readEdit().ratio] ?? activePreset.edit.overlay;
+    applyOverlay('logo', rule);
+  }
   if (event.target === select('editor-brand')) {
+    activePreset = undefined;
+    fillPresets('editor-preset');
+    fillLogos();
     applyOverlay(
       'logo',
       brands.find((brand) => brand.id === select('editor-brand').value)?.overlay ?? defaults
@@ -434,7 +821,9 @@ editor.addEventListener('input', (event) => {
 });
 el('reset').addEventListener('click', () => {
   if (!current) return;
-  const brand = brands.find((item) => item.id === settings.defaultBrandId);
+  const brand = brands.find((item) => item.id === readEdit().brandId);
+  activePreset = undefined;
+  fillPresets('editor-preset');
   applyEdit({
     ratio: 'original',
     zoom: 1,
@@ -444,6 +833,16 @@ el('reset').addEventListener('click', () => {
     brandId: brand?.id ?? null,
     overlay: brand?.overlay ?? defaults,
   });
+});
+el('restore-default').addEventListener('click', async () => {
+  try {
+    const config = await json<Edit>('defaults');
+    activePreset = presets.find((preset) => preset.id === settings.defaultPresetId);
+    fillPresets('editor-preset', activePreset?.id);
+    applyEdit(config);
+  } catch (error) {
+    notice(failure(error), true);
+  }
 });
 el<HTMLButtonElement>('save-edit').addEventListener('click', async (event) => {
   if (!current) return;
@@ -475,8 +874,10 @@ el<HTMLButtonElement>('save-capture-defaults').addEventListener('click', async (
       theme: select('capture-theme').value,
       defaultBrandId: edit.brandId,
       defaultEdit: edit,
+      defaultPresetId: null,
     });
     renderBrands();
+    rememberOptions(readOptions());
     notice('captureDefaultsSaved');
   } catch (error) {
     notice(failure(error), true);
@@ -484,31 +885,47 @@ el<HTMLButtonElement>('save-capture-defaults').addEventListener('click', async (
     button.disabled = false;
   }
 });
-el<HTMLButtonElement>('download').addEventListener('click', async (event) => {
-  if (!current) return;
+async function outputImage(copyImage: boolean) {
+  if (!current || capturePending || outputPending) return;
   const id = current.id;
-  const button = event.currentTarget as HTMLButtonElement;
-  button.disabled = true;
+  const config = readEdit();
+  outputPending = true;
+  syncActions();
   notice('exporting');
+  let png: ReturnType<typeof exportImage> | undefined;
   try {
-    const config = readEdit();
-    const response = await request('captures/' + id + '/export', 'POST', config);
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download =
-      response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ??
-      'capture.' + config.format;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    if (copyImage && typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      try {
+        const image =
+          config.format === 'png'
+            ? (png = exportImage(id, config)).then(({ blob }) => blob)
+            : request('captures/' + id + '/preview', 'POST', config).then((response) =>
+                response.blob()
+              );
+        // Supply the promise while the click still grants clipboard access.
+        void image.catch(() => undefined);
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+        if (config.format === 'png' && current?.id === id) current.editor = config;
+        notice('copiedImage');
+        return;
+      } catch {
+        // Use the regular download when the clipboard rejects image writes.
+      }
+    }
+    const result = await (png ?? exportImage(id, config));
+    triggerDownload(result.blob, result.filename);
     if (current?.id === id) current.editor = config;
-    notice('exported');
+    notice(copyImage ? 'clipboardDownload' : 'exported');
   } catch (error) {
     notice(failure(error), true);
   } finally {
-    button.disabled = false;
+    outputPending = false;
+    syncActions();
   }
-});
+}
+
+el('download').addEventListener('click', () => void outputImage(false));
+el('copy-image').addEventListener('click', () => void outputImage(true));
 el('new-brand').addEventListener('click', () => openBrand());
 el('cancel-brand').addEventListener('click', () => brandDialog.close());
 el('brand-form').addEventListener('submit', async (event) => {
@@ -524,10 +941,7 @@ el('brand-form').addEventListener('submit', async (event) => {
       if (logo) await request('brands/' + editing.id + '/logos', 'POST', logo);
       await request('brands/' + editing.id, 'PATCH', { name, overlay: readOverlay('brand', 100) });
     } else if (logo) {
-      const form = new FormData();
-      form.set('name', name);
-      form.set('logo', logo);
-      await request('brands', 'POST', form);
+      await request('brands', 'POST', namedLogoForm(name, logo));
     }
     await refreshBrands();
     brandDialog.close();
@@ -547,8 +961,10 @@ el('settings-form').addEventListener('submit', async (event) => {
       appearance: select('appearance').value,
       theme: select('default-theme').value,
       defaultBrandId: select('default-brand').value || null,
+      defaultPresetId: select('default-preset').value || null,
     });
     select('capture-theme').value = settings.theme;
+    rememberOptions(readOptions());
     localize();
     syncSettings();
     notice('saved');
@@ -557,14 +973,54 @@ el('settings-form').addEventListener('submit', async (event) => {
   }
 });
 
+let batchConfigured = false;
+function syncBatchChoices() {
+  const presetId = batchConfigured ? select('batch-preset').value : settings.defaultPresetId;
+  const defaultBrand =
+    presets.find((preset) => preset.id === presetId)?.edit.brandId ?? settings.defaultBrandId;
+  fillBrands('batch-brand', batchConfigured ? select('batch-brand').value : defaultBrand);
+  fillPresets('batch-preset', presetId ?? undefined);
+  if (!batchConfigured) {
+    select('batch-theme').value = select('capture-theme').value;
+    batchConfigured = initialized;
+  }
+}
+select('batch-preset').addEventListener('change', () => {
+  const brand = presets.find((preset) => preset.id === select('batch-preset').value)?.edit.brandId;
+  if (brand) select('batch-brand').value = brand;
+});
+const batchView = createBatchView({
+  request,
+  readmeOptions: () => readOptions().readme,
+  download: triggerDownload,
+  async exportImage(capture) {
+    const { blob, filename } = await exportImage(capture.id, capture.editor);
+    triggerDownload(blob, filename);
+  },
+  open: openCapture,
+  translate: t,
+  error: (error) => notice(failure(error), true),
+});
+
 async function start() {
   try {
-    [brands, settings] = await Promise.all([json<Brand[]>('brands'), json<Settings>('settings')]);
-    select('capture-mode').value = settings.captureMode;
-    select('capture-theme').value = settings.theme;
+    [brands, settings, presets] = await Promise.all([
+      json<Brand[]>('brands'),
+      json<Settings>('settings'),
+      json<Preset[]>('presets'),
+    ]);
+    restoreOptions({});
+    try {
+      restoreOptions(JSON.parse(localStorage.getItem('capture-options') ?? '{}'));
+    } catch {
+      // The server defaults still apply when local storage is unavailable.
+    }
+    initialized = true;
   } catch (error) {
     notice(failure(error), true);
   }
   localize();
+  syncActions();
 }
+syncActions();
 void start();
