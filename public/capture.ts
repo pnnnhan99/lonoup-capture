@@ -1,3 +1,5 @@
+import { createEditorTabs, mountRatios, type EditorTool } from './editor-controls';
+import { createColorPicker } from './color-picker';
 import { copy } from './locale';
 import { createBackgroundEditor } from './background';
 import { createBatchView } from './batch';
@@ -49,6 +51,11 @@ let current: Capture | undefined;
 let editing: Brand | undefined;
 let status = '';
 let statusError = false;
+let activeTool: EditorTool = 'crop';
+let dragMode: '' | 'crop' | 'logo' = '';
+let savedEdit = '';
+let editMessage = '';
+let savingEdit = false;
 
 function t(key: string) {
   return (Object.hasOwn(copy, key) ? copy[key] : copy.internal_error)![
@@ -138,7 +145,11 @@ function localize() {
   fillBrands('editor-brand', select('editor-brand').value);
   fillPresets('editor-preset', activePreset?.id);
   fillLogos(select('editor-logo').value);
-  if (current) el('preview-mode').textContent = t(current.mode);
+  syncCropRatio();
+  if (current) {
+    el('preview-mode').textContent = t(current.mode);
+    syncEditStatus();
+  }
   notice(status, statusError);
   renderBrands();
   renderHistory();
@@ -211,8 +222,8 @@ function readEdit(): Edit {
   };
 }
 
-function applyEdit(value: Edit) {
-  el('edit-save-status').textContent = '';
+function applyEdit(value: Edit, asSaved = false) {
+  editMessage = '';
   fillBrands('editor-brand', value.brandId);
   fillLogos(value.logoId);
   select('ratio').value = value.ratio;
@@ -222,17 +233,27 @@ function applyEdit(value: Edit) {
   input('crop-y').value = String(value.y);
   applyOverlay('logo', value.overlay);
   backgroundEditor.apply(value);
+  syncCropRatio();
+  if (asSaved) savedEdit = JSON.stringify(readEdit());
   schedulePreview();
 }
 
 function setEditorOpen(open: boolean) {
   editorPanel.hidden = !open;
   editorToggle.setAttribute('aria-expanded', String(open));
+  if (!open) {
+    colorPicker.close();
+    setDragMode('');
+  }
 }
 
 editorToggle.addEventListener('click', () => {
   setEditorOpen(editorPanel.hidden);
-  if (!editorPanel.hidden) el('editor-title').scrollIntoView({ block: 'nearest' });
+  if (!editorPanel.hidden) {
+    el('editor-title').scrollIntoView({
+      block: matchMedia('(min-width: 651px)').matches ? 'start' : 'nearest',
+    });
+  }
 });
 
 function setCapture(capture: Capture, preset?: Preset, render = true) {
@@ -243,12 +264,12 @@ function setCapture(capture: Capture, preset?: Preset, render = true) {
   el('capture-again').hidden = !lastCapture;
   editor.disabled = false;
   editorToggle.disabled = false;
-  el<HTMLButtonElement>('reset').disabled = false;
   el('preview-caption').hidden = false;
   el('preview-name').textContent = capture.title;
   el('preview-mode').textContent = t(capture.mode);
   preview.alt = capture.title;
-  applyEdit(capture.editor);
+  setDragMode('');
+  applyEdit(capture.editor, true);
   if (!render) clearTimeout(timer);
 }
 
@@ -257,36 +278,69 @@ let timer: ReturnType<typeof setTimeout>;
 let pending = false;
 let previewUrl = '';
 
+let previewKey = '';
+
+function syncEditStatus(state = readEdit()) {
+  const dirty = !!current && JSON.stringify(state) !== savedEdit;
+  el<HTMLButtonElement>('save-edit').disabled = !dirty || savingEdit;
+  el('edit-save-status').textContent = editMessage
+    ? t(editMessage)
+    : dirty
+      ? t('unsavedEdits')
+      : '';
+}
+
+function markSaved(config: Edit) {
+  savedEdit = JSON.stringify(config);
+  current!.editor = config;
+  syncEditStatus();
+}
+
+function previewStatus(key = '', busy = false, failed = false) {
+  const feedback = el('preview-status');
+  feedback.hidden = !key;
+  feedback.dataset.error = String(failed);
+  feedback.textContent = key ? t(key) : '';
+  el('canvas').setAttribute('aria-busy', String(busy));
+}
+
 function schedulePreview() {
   const state = readEdit();
   el('overlay-controls').hidden = !state.brandId;
+  if (dragMode === 'logo' && !state.brandId) setDragMode('');
   el('zoom-value').textContent = state.zoom.toFixed(2) + '×';
   for (const key of ['size', 'opacity', 'padding'] as const) {
     el('logo-' + key + '-value').textContent = Math.round(state.overlay[key] * 100) + '%';
   }
+  syncEditStatus(state);
   if (!current) return;
+  const format = state.canvas && state.format === 'jpeg' ? 'jpeg' : 'png';
+  const key = JSON.stringify([current.id, { ...state, format }]);
+  if (key === previewKey) return;
+  previewKey = key;
   previewVersion++;
-  el('canvas').setAttribute('aria-busy', 'true');
+  previewStatus('renderingPreview', true);
   clearTimeout(timer);
-  timer = setTimeout(() => {
-    void renderPreview();
-  }, 180);
+  timer = setTimeout(() => void renderPreview(), 180);
 }
 
 async function renderPreview() {
   if (!current || pending) return;
   const version = previewVersion;
   pending = true;
+  let problem = '';
   try {
     const response = await request('captures/' + current.id + '/preview', 'POST', readEdit());
-    const blob = await response.blob();
-    await showPreview(blob, version);
+    await showPreview(await response.blob(), version);
   } catch (error) {
-    if (version === previewVersion) notice(failure(error), true);
+    problem = failure(error);
   } finally {
     pending = false;
     if (version !== previewVersion && current) void renderPreview();
-    else el('canvas').setAttribute('aria-busy', 'false');
+    else if (version === previewVersion) {
+      if (problem) previewKey = '';
+      previewStatus(problem, false, !!problem);
+    }
   }
 }
 
@@ -392,7 +446,7 @@ async function capturePage(download = false, options = readOptions()) {
       if (reuseExport) {
         const version = previewVersion;
         await showPreview(exported.blob, version);
-        if (version === previewVersion) el('canvas').setAttribute('aria-busy', 'false');
+        if (version === previewVersion) previewStatus();
       }
     } else {
       setCapture(capture, preset);
@@ -580,7 +634,8 @@ function renderHistory() {
           editor.disabled = true;
           setEditorOpen(false);
           editorToggle.disabled = true;
-          el<HTMLButtonElement>('reset').disabled = true;
+          previewKey = '';
+          previewStatus();
           el('empty-preview').hidden = false;
           el('preview-caption').hidden = true;
           el('dimensions').textContent = '';
@@ -739,11 +794,26 @@ el('delete-preset').addEventListener('click', () => {
 });
 
 const canvas = el('canvas');
+function setDragMode(mode: typeof dragMode) {
+  if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+  drag = undefined;
+  dragMode = mode;
+  canvas.dataset.drag = mode;
+  el('drag-crop').setAttribute('aria-pressed', String(mode === 'crop'));
+  el('drag-logo').setAttribute('aria-pressed', String(mode === 'logo'));
+}
+el('drag-crop').addEventListener('click', () => setDragMode(dragMode === 'crop' ? '' : 'crop'));
+el('drag-logo').addEventListener('click', () => setDragMode(dragMode === 'logo' ? '' : 'logo'));
+el<HTMLDetailsElement>('crop-more').addEventListener('toggle', (event) => {
+  if (!(event.currentTarget as HTMLDetailsElement).open && dragMode === 'crop') setDragMode('');
+});
+
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 let drag: { id: number; startX: number; startY: number; x: number; y: number } | undefined;
 canvas.addEventListener('pointerdown', (event) => {
-  const mode = select('drag-mode').value;
+  const mode = dragMode;
   if (
+    editorPanel.hidden ||
     event.target !== preview ||
     !mode ||
     event.button !== 0 ||
@@ -764,7 +834,7 @@ canvas.addEventListener('pointerdown', (event) => {
 function movePreview(event: PointerEvent) {
   if (event.pointerId !== drag?.id) return;
   const rect = preview.getBoundingClientRect();
-  if (select('drag-mode').value === 'crop') {
+  if (dragMode === 'crop') {
     input('crop-x').value = String(clamp(drag.x - (event.clientX - drag.startX) / rect.width));
     input('crop-y').value = String(clamp(drag.y - (event.clientY - drag.startY) / rect.height));
   } else {
@@ -774,7 +844,7 @@ function movePreview(event: PointerEvent) {
     };
     select('logo-position').value = 'custom';
   }
-  el('edit-save-status').textContent = '';
+  editMessage = '';
   schedulePreview();
 }
 canvas.addEventListener('pointermove', movePreview);
@@ -815,11 +885,7 @@ input('source-url').addEventListener('input', () => {
   el('fallback').hidden = true;
 });
 editor.addEventListener('input', (event) => {
-  el('edit-save-status').textContent = '';
-  if (event.target === select('drag-mode')) {
-    el('canvas').dataset.drag = select('drag-mode').value;
-    return;
-  }
+  editMessage = '';
   if (event.target === select('editor-preset')) {
     activePreset = presets.find((preset) => preset.id === select('editor-preset').value);
     if (activePreset) {
@@ -841,26 +907,23 @@ editor.addEventListener('input', (event) => {
       brands.find((brand) => brand.id === select('editor-brand').value)?.overlay ?? defaults
     );
   }
-  if (event.target !== select('format') || backgroundEditor.read().canvas) schedulePreview();
+  schedulePreview();
 });
 el('reset').addEventListener('click', () => {
-  if (!current) return;
-  const brand = brands.find((item) => item.id === readEdit().brandId);
-  activePreset = undefined;
-  fillPresets('editor-preset');
-  applyEdit({
-    ratio: 'original',
-    zoom: 1,
-    x: 0.5,
-    y: 0.5,
-    format: 'png',
-    brandId: brand?.id ?? null,
-    overlay: brand?.overlay ?? defaults,
-  });
+  if (!current || activeTool !== 'crop') return;
+  select('ratio').value = 'original';
+  input('zoom').value = '1';
+  input('crop-x').value = '0.5';
+  input('crop-y').value = '0.5';
+  editMessage = '';
+  syncCropRatio();
+  schedulePreview();
 });
 el('restore-default').addEventListener('click', async () => {
+  const id = current?.id;
   try {
     const config = await json<Edit>('defaults');
+    if (id !== current?.id) return;
     activePreset = presets.find((preset) => preset.id === settings.defaultPresetId);
     fillPresets('editor-preset', activePreset?.id);
     applyEdit(config);
@@ -868,24 +931,24 @@ el('restore-default').addEventListener('click', async () => {
     notice(failure(error), true);
   }
 });
-el<HTMLButtonElement>('save-edit').addEventListener('click', async (event) => {
-  if (!current) return;
+el<HTMLButtonElement>('save-edit').addEventListener('click', async () => {
+  if (!current || savingEdit) return;
   const id = current.id;
   const config = readEdit();
-  const button = event.currentTarget as HTMLButtonElement;
-  const feedback = el('edit-save-status');
-  button.disabled = true;
-  feedback.textContent = '';
+  savingEdit = true;
+  editMessage = '';
+  syncEditStatus();
   try {
-    const saved = await json<Edit>('captures/' + id, 'PATCH', config);
+    await json<Edit>('captures/' + id, 'PATCH', config);
     if (current?.id === id) {
-      current.editor = saved;
-      feedback.textContent = t('editSaved');
+      editMessage = JSON.stringify(readEdit()) === JSON.stringify(config) ? 'editSaved' : '';
+      markSaved(config);
     }
   } catch (error) {
-    if (current?.id === id) feedback.textContent = t(failure(error));
+    if (current?.id === id) editMessage = failure(error);
   } finally {
-    button.disabled = false;
+    savingEdit = false;
+    syncEditStatus();
   }
 });
 el<HTMLButtonElement>('save-capture-defaults').addEventListener('click', async (event) => {
@@ -929,7 +992,7 @@ async function outputImage(copyImage: boolean) {
         // Supply the promise while the click still grants clipboard access.
         void image.catch(() => undefined);
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
-        if (config.format === 'png' && current?.id === id) current.editor = config;
+        if (config.format === 'png' && current?.id === id) markSaved(config);
         notice('copiedImage');
         return;
       } catch {
@@ -938,7 +1001,7 @@ async function outputImage(copyImage: boolean) {
     }
     const result = await (png ?? exportImage(id, config));
     triggerDownload(result.blob, result.filename);
-    if (current?.id === id) current.editor = config;
+    if (current?.id === id) markSaved(config);
     notice(copyImage ? 'clipboardDownload' : 'exported');
   } catch (error) {
     notice(failure(error), true);
@@ -1026,10 +1089,26 @@ const batchView = createBatchView({
   error: (error) => notice(failure(error), true),
 });
 
+const colorPicker = createColorPicker(t);
+const syncCropRatio = mountRatios(
+  select('ratio'),
+  el('crop-ratio-options'),
+  el('crop-ratio-label')
+);
+createEditorTabs((tool) => {
+  activeTool = tool;
+  setDragMode('');
+  colorPicker.close();
+  if (tool === 'background') backgroundEditor.openBackground();
+});
 const backgroundEditor = createBackgroundEditor({
   t,
   request,
-  changed: schedulePreview,
+  changed: () => {
+    editMessage = '';
+    schedulePreview();
+  },
+  colors: colorPicker,
   error: (error) => notice(failure(error), true),
   confirmRemoval: (run) => confirmDelete('Background', run),
 });

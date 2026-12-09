@@ -150,6 +150,7 @@
                 <p data-t="noCaptureHint">Paste a URL above to get started.</p>
               </div>
               <img id="preview-image" draggable="false" alt="" hidden />
+              <span id="preview-status" class="preview-status" role="status" hidden></span>
             </div>
             <footer id="preview-caption" class="preview-caption" hidden>
               <strong id="preview-name"></strong><span id="preview-mode"></span>
@@ -161,144 +162,263 @@
             aria-labelledby="editor-title"
             hidden
           >
-            <header class="card-header">
+            <header class="card-header editor-heading">
               <h2 id="editor-title" data-t="adjustments">Adjustments</h2>
-              <button type="button" id="reset" class="quiet" data-t="reset" disabled>Reset</button>
             </header>
-            <fieldset id="editor-controls" disabled>
-              <div class="control-group">
-                <label
-                  ><span data-t="preset">Image preset</span
-                  ><select id="editor-preset"></select
-                ></label>
-                <label
-                  ><span data-t="ratio">Aspect ratio</span
-                  ><select id="ratio">
-                    <option value="original" data-t="original">Original</option>
-                    <option>1:1</option>
-                    <option>4:3</option>
-                    <option>4:5</option>
-                    <option>16:9</option>
-                    <option>9:16</option>
-                  </select></label
+            <fieldset id="editor-controls" class="editor-controls" disabled>
+              <div class="editor-tabs" role="tablist" aria-labelledby="editor-title">
+                <button
+                  type="button"
+                  role="tab"
+                  id="editor-tab-crop"
+                  aria-controls="editor-panel-crop"
+                  aria-selected="true"
+                  data-t="cropAndSize"
                 >
-                <label class="slider"
-                  ><span data-t="zoom">Crop zoom</span><output id="zoom-value"></output
-                  ><input id="zoom" type="range" min="1" max="4" step=".05" value="1"
-                /></label>
-                <div class="split">
-                  <label class="slider"
-                    ><span data-t="horizontal">Horizontal</span
-                    ><input id="crop-x" type="range" min="0" max="1" step=".01" value=".5"
-                  /></label>
-                  <label class="slider"
-                    ><span data-t="vertical">Vertical</span
-                    ><input id="crop-y" type="range" min="0" max="1" step=".01" value=".5"
-                  /></label>
-                </div>
+                  Crop &amp; Size
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="editor-tab-background"
+                  aria-controls="background-editor"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-t="backgroundComposer"
+                >
+                  Background
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="editor-tab-frame"
+                  aria-controls="editor-panel-frame"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-t="composerCard"
+                >
+                  Frame
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="editor-tab-logo"
+                  aria-controls="editor-panel-logo"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-t="editorLogo"
+                >
+                  Logo
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="editor-tab-export"
+                  aria-controls="editor-panel-export"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-t="editorExport"
+                >
+                  Export
+                </button>
               </div>
-              <div class="control-group">
-                <label
-                  ><span data-t="brand">Brand</span
-                  ><select id="editor-brand">
-                    <option value="" data-t="none">None</option>
-                  </select></label
+              <div class="editor-scroll">
+                <div
+                  class="editor-tool"
+                  id="editor-panel-crop"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-crop"
                 >
-                <label id="logo-select-label" hidden
-                  ><span data-t="brandLogo">Brand logo</span
-                  ><select id="editor-logo"></select
-                ></label>
-                <div id="overlay-controls" class="overlay-controls" hidden>
-                  <label
-                    ><span data-t="position">Logo position</span
-                    ><select id="logo-position"></select
-                  ></label>
-                  <label class="slider"
-                    ><span data-t="size">Logo size</span><output id="logo-size-value"></output
-                    ><input id="logo-size" type="range" min=".05" max=".6" step=".01" value=".18"
-                  /></label>
-                  <label class="slider"
-                    ><span data-t="opacity">Opacity</span><output id="logo-opacity-value"></output
-                    ><input id="logo-opacity" type="range" min="0" max="1" step=".01" value="1"
-                  /></label>
-                  <label class="slider"
-                    ><span data-t="padding">Padding</span><output id="logo-padding-value"></output
-                    ><input id="logo-padding" type="range" min="0" max=".2" step=".01" value=".04"
-                  /></label>
-                </div>
-              </div>
-              <details class="control-group composer" id="background-editor">
-                <summary data-t="backgroundComposer">Background</summary>
-                <label
-                  ><span data-t="backgroundStyle">Quick style</span
-                  ><select id="composer-style"></select
-                ></label>
-                <label class="checkbox"
-                  ><input type="checkbox" id="composer-enabled" /><span data-t="enableComposer"
-                    >Use canvas and background</span
-                  ></label
-                >
-                <div id="composer-controls" hidden>
-                  <fieldset class="composer-section">
-                    <legend data-t="composerCanvas">Canvas</legend>
-                    <div id="composer-canvas" class="composer-grid"></div>
+                  <fieldset class="editor-field-group">
+                    <legend data-t="cropRatio" id="crop-ratio-label">Screenshot crop</legend>
+                    <p class="editor-hint" data-t="cropRatioHint">
+                      Choose which part of the screenshot to keep.
+                    </p>
+                    <label class="ratio-source" hidden
+                      ><span data-t="cropRatio">Screenshot crop</span
+                      ><select id="ratio">
+                        <option value="original" data-t="original">Original</option>
+                        <option>1:1</option>
+                        <option>4:3</option>
+                        <option>4:5</option>
+                        <option>16:9</option>
+                        <option>9:16</option>
+                      </select></label
+                    >
+                    <div class="ratio-options" id="crop-ratio-options"></div>
                   </fieldset>
-                  <fieldset class="composer-section">
-                    <legend data-t="backgroundComposer">Background</legend>
-                    <div id="composer-background" class="composer-grid"></div>
-                    <div class="composer-assets" data-composer-mode="image" hidden>
-                      <label
-                        ><span data-t="backgroundAsset">Saved background</span
-                        ><select id="background-asset"></select
-                      ></label>
-                      <label
-                        ><span data-t="uploadBackground">Upload a background</span
-                        ><input
-                          type="file"
-                          id="background-file"
-                          accept="image/png,image/jpeg,image/webp"
-                        /><small data-t="backgroundAssetHint"
-                          >PNG, JPEG or WebP, up to 8 MiB.</small
-                        ></label
-                      >
-                      <button id="background-remove" type="button" data-t="delete">Delete</button>
+                  <details class="editor-more" id="crop-more">
+                    <summary data-t="cropPosition">Zoom and position</summary>
+                    <div class="editor-stack">
+                      <button id="drag-crop" type="button" aria-pressed="false" data-t="panCrop">
+                        Pan crop
+                      </button>
+                      <label class="slider"
+                        ><span data-t="zoom">Crop zoom</span><output id="zoom-value"></output
+                        ><input id="zoom" type="range" min="1" max="4" step=".05" value="1"
+                      /></label>
+                      <div class="split">
+                        <label class="slider"
+                          ><span data-t="horizontal">Horizontal</span
+                          ><input id="crop-x" type="range" min="0" max="1" step=".01" value=".5"
+                        /></label>
+                        <label class="slider"
+                          ><span data-t="vertical">Vertical</span
+                          ><input id="crop-y" type="range" min="0" max="1" step=".01" value=".5"
+                        /></label>
+                      </div>
                     </div>
+                  </details>
+                  <fieldset class="editor-field-group">
+                    <legend data-t="exportCanvas">Export canvas</legend>
+                    <p class="editor-hint" data-t="canvasRatioHint">
+                      Set the shape of the finished image.
+                    </p>
+                    <label class="checkbox"
+                      ><input type="checkbox" id="composer-enabled" /><span data-t="enableComposer"
+                        >Use canvas and background</span
+                      ></label
+                    >
+                    <div id="composer-canvas" class="editor-stack"></div>
                   </fieldset>
-                  <fieldset class="composer-section">
-                    <legend data-t="composerCard">Card</legend>
-                    <div id="composer-card" class="composer-grid"></div>
-                  </fieldset>
+                  <button type="button" id="reset" class="quiet editor-reset" data-t="resetCrop">
+                    Reset crop
+                  </button>
                 </div>
-              </details>
-              <div class="control-group export">
-                <label
-                  ><span data-t="dragPreview">Drag on preview</span>
-                  <select id="drag-mode">
-                    <option value="" data-t="none">None</option>
-                    <option value="crop" data-t="panCrop">Pan crop</option>
-                    <option value="logo" data-t="moveLogo">Move logo</option>
-                  </select>
-                </label>
-                <label
-                  ><span data-t="format">Export format</span
-                  ><select id="format">
-                    <option value="png">PNG</option>
-                    <option value="jpeg">JPEG</option>
-                    <option value="webp">WebP</option>
-                  </select></label
+                <div
+                  class="editor-tool"
+                  id="background-editor"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-background"
+                  hidden
                 >
-                <button id="restore-default" type="button" data-t="restoreDefault">
-                  Restore capture defaults
-                </button>
-                <button id="manage-preset" type="button" data-t="savePreset">
-                  Save image preset
-                </button>
-                <button id="save-edit" type="button" data-t="saveEdit">Save edits</button>
-                <button id="save-capture-defaults" type="button" data-t="saveCaptureDefaults">
-                  Save as default
-                </button>
-                <small id="edit-save-status" role="status"></small>
+                  <fieldset class="editor-field-group">
+                    <legend data-t="backgroundStyle">Quick style</legend>
+                    <div id="composer-styles" class="style-grid"></div>
+                  </fieldset>
+                  <div id="composer-background" class="editor-stack"></div>
+                  <div class="composer-assets" data-composer-mode="image" hidden>
+                    <small id="background-empty" data-t="chooseBackgroundImage"
+                      >Choose an image</small
+                    >
+                    <label
+                      ><span data-t="backgroundAsset">Saved background</span
+                      ><select id="background-asset"></select
+                    ></label>
+                    <label
+                      ><span data-t="uploadBackground">Upload a background</span
+                      ><input
+                        type="file"
+                        id="background-file"
+                        accept="image/png,image/jpeg,image/webp"
+                      /><small data-t="backgroundAssetHint"
+                        >PNG, JPEG or WebP, up to 8 MiB.</small
+                      ></label
+                    >
+                    <button id="background-remove" type="button" data-t="delete">Delete</button>
+                  </div>
+                  <details class="editor-more" id="background-more" hidden>
+                    <summary data-t="moreOptions">More options</summary>
+                    <div class="editor-stack" id="composer-background-more"></div>
+                  </details>
+                </div>
+                <div
+                  class="editor-tool"
+                  id="editor-panel-frame"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-frame"
+                  hidden
+                >
+                  <div id="composer-frame-toggle" class="editor-stack"></div>
+                  <div id="composer-card" class="editor-stack" hidden></div>
+                  <details class="editor-more" id="frame-more" hidden>
+                    <summary data-t="moreOptions">More options</summary>
+                    <div class="editor-stack" id="composer-card-more"></div>
+                  </details>
+                </div>
+                <div
+                  class="editor-tool"
+                  id="editor-panel-logo"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-logo"
+                  hidden
+                >
+                  <label
+                    ><span data-t="brand">Brand</span
+                    ><select id="editor-brand">
+                      <option value="" data-t="none">None</option>
+                    </select></label
+                  >
+                  <label id="logo-select-label" hidden
+                    ><span data-t="brandLogo">Brand logo</span
+                    ><select id="editor-logo"></select
+                  ></label>
+                  <div id="overlay-controls" class="overlay-controls" hidden>
+                    <button type="button" id="drag-logo" aria-pressed="false" data-t="moveLogo">
+                      Move logo
+                    </button>
+                    <label
+                      ><span data-t="position">Logo position</span
+                      ><select id="logo-position"></select
+                    ></label>
+                    <label class="slider"
+                      ><span data-t="size">Logo size</span><output id="logo-size-value"></output
+                      ><input id="logo-size" type="range" min=".05" max=".6" step=".01" value=".18"
+                    /></label>
+                    <label class="slider"
+                      ><span data-t="opacity">Opacity</span><output id="logo-opacity-value"></output
+                      ><input id="logo-opacity" type="range" min="0" max="1" step=".01" value="1"
+                    /></label>
+                    <label class="slider"
+                      ><span data-t="padding">Padding</span><output id="logo-padding-value"></output
+                      ><input
+                        id="logo-padding"
+                        type="range"
+                        min="0"
+                        max=".2"
+                        step=".01"
+                        value=".04"
+                    /></label>
+                  </div>
+                </div>
+                <div
+                  class="editor-tool"
+                  id="editor-panel-export"
+                  role="tabpanel"
+                  aria-labelledby="editor-tab-export"
+                  hidden
+                >
+                  <label
+                    ><span data-t="format">Export format</span
+                    ><select id="format">
+                      <option value="png">PNG</option>
+                      <option value="jpeg">JPEG</option>
+                      <option value="webp">WebP</option>
+                    </select></label
+                  >
+                  <label
+                    ><span data-t="preset">Image preset</span
+                    ><select id="editor-preset"></select
+                  ></label>
+                  <div class="editor-stack editor-actions">
+                    <button id="restore-default" type="button" data-t="restoreDefault">
+                      Restore capture defaults
+                    </button>
+                    <button id="manage-preset" type="button" data-t="savePreset">
+                      Save image preset
+                    </button>
+                    <button id="save-capture-defaults" type="button" data-t="saveCaptureDefaults">
+                      Save as default
+                    </button>
+                  </div>
+                </div>
               </div>
+              <footer class="editor-footer">
+                <span id="edit-save-status" role="status"></span>
+                <button id="save-edit" type="button" class="primary" data-t="saveEdit" disabled>
+                  Save edits
+                </button>
+              </footer>
             </fieldset>
           </section>
         </div>
@@ -414,6 +534,32 @@
         </form>
       </section>
     </main>
+    <div
+      id="editor-color-picker"
+      class="color-popover"
+      popover
+      role="dialog"
+      aria-labelledby="color-picker-title"
+    >
+      <header>
+        <strong id="color-picker-title"></strong>
+        <button id="color-picker-done" type="button" data-t="colorDone">Done</button>
+      </header>
+      <div class="color-entry">
+        <input id="color-native" type="color" aria-labelledby="color-picker-title" />
+        <label
+          ><span data-t="hexColor">HEX</span
+          ><input id="color-hex" type="text" maxlength="7" spellcheck="false" autocomplete="off"
+        /></label>
+      </div>
+      <small id="color-error" role="status" data-t="invalidHex" hidden
+        >Enter a six-digit HEX color.</small
+      >
+      <fieldset class="color-palette">
+        <legend data-t="brandColors">Brand colors</legend>
+        <div id="color-presets"></div>
+      </fieldset>
+    </div>
     <dialog id="brand-dialog" aria-labelledby="brand-dialog-title">
       <form id="brand-form">
         <h2 id="brand-dialog-title" data-t="newBrand">New brand</h2>

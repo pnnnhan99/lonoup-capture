@@ -164,7 +164,21 @@ try {
   await page.click('#toggle-editor');
   await page.waitForSelector('#advanced-editor[hidden]');
   await page.click('#toggle-editor');
-  await page.select('#ratio', '1:1');
+  await page.focus('#editor-tab-crop');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(
+    await page.$eval('[role=tab][aria-selected=true]', (tab) => tab.id),
+    'editor-tab-background'
+  );
+  assert.equal(await page.$$eval('[role=tabpanel]:not([hidden])', (panels) => panels.length), 1);
+  assert.equal(
+    await page.$eval('#save-edit', (button) => (button as HTMLButtonElement).disabled),
+    true
+  );
+  await page.keyboard.press('Home');
+  await click(page, '#crop-ratio-options label:has(input[value="1:1"])');
+  await click(page, '#crop-more > summary');
+  await click(page, '#editor-tab-logo');
   await page.select('#logo-position', 'top-left');
   await page.evaluate(() => {
     for (const [id, value] of [
@@ -210,6 +224,7 @@ try {
   assert.deepEqual(downloaded, expected);
 
   await page.select('#ratio', '16:9');
+  await click(page, '#editor-tab-export');
   await page.select('#format', 'jpeg');
   await page.click('#save-edit');
   await page.waitForFunction(
@@ -337,6 +352,7 @@ try {
   if (await page.$eval('#advanced-editor', (node) => (node as HTMLElement).hidden)) {
     await click(page, '#toggle-editor');
   }
+  await click(page, '#editor-tab-logo');
   await page.select('#editor-brand', dark.editor.brandId!);
   await page.waitForSelector('#editor-logo option:nth-child(2)');
   const alternate = await page.$eval(
@@ -344,7 +360,7 @@ try {
     (node) => (node as HTMLSelectElement).options[1]!.value
   );
   await page.select('#editor-logo', alternate);
-  await page.select('#drag-mode', 'logo');
+  await click(page, '#drag-logo');
   await page.waitForSelector('#canvas[aria-busy=false] #preview-image:not([hidden])');
   await page.$eval('#preview-image', (image) => image.scrollIntoView({ block: 'center' }));
   const imageBox = await (await page.$('#preview-image'))!.boundingBox();
@@ -357,19 +373,66 @@ try {
     await page.$eval('#logo-position', (node) => (node as HTMLSelectElement).value),
     'custom'
   );
-  await page.select('#drag-mode', '');
+  await click(page, '#drag-logo');
   await page.select('#ratio', '1:1');
   await page.select('#logo-position', 'top-left');
   await page.select('#format', 'png');
   await page.waitForSelector('#canvas[aria-busy=false]');
-  await click(page, '#background-editor > summary');
-  await page.select('#composer-style', 'storyVertical');
+  await click(page, '#editor-tab-background');
+  await click(page, '[data-style=storyVertical]');
   await page.waitForFunction(() => {
     const image = document.querySelector<HTMLImageElement>('#preview-image');
     return image?.naturalWidth && image.naturalWidth * 16 === image.naturalHeight * 9;
   });
-  await page.select('#composer-style', 'socialDark');
+  await click(page, '[data-style=socialDark]');
+  const swatch = '#composer-background-color + .color-swatch';
+  await click(page, swatch);
+  await page.waitForSelector('#editor-color-picker:popover-open');
+  await page.keyboard.type('#043c29');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#canvas[aria-busy=false]');
+  assert.equal(await page.$eval(swatch, (element) => element.textContent?.trim()), '#043C29');
+  const expectedColor = await page.$eval('#preview-image', (element) => {
+    const image = element as HTMLImageElement;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0, 1, 1, 0, 0, 1, 1);
+    return [...context.getImageData(0, 0, 1, 1).data];
+  });
+  assert.deepEqual(expectedColor, [4, 60, 41, 255]);
+  await click(page, '#editor-tab-frame');
+  await click(page, '#frame-more > summary');
+  assert.equal(
+    await page.$eval('.editor-scroll', (node) => node.clientHeight < node.scrollHeight),
+    true
+  );
+  await click(page, '#editor-tab-background');
+  assert.equal(await page.$eval(swatch, (element) => element.textContent?.trim()), '#043C29');
+  for (const width of [768, 390, 320]) {
+    await page.setViewport({ width, height: 844 });
+    await click(page, swatch);
+    const bounds = await page.$eval('#editor-color-picker', (element) => {
+      const { top, left, right, bottom } = element.getBoundingClientRect();
+      return { fits: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight };
+    });
+    assert.ok(bounds.fits, 'color popover fits width ' + width);
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      'no horizontal overflow at width ' + width
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#editor-color-picker:not(:popover-open)');
+  }
+  await page.setViewport({ width: 1365, height: 900 });
+  await page.select('#composer-background-type', 'transparent');
+  await page.waitForSelector('#composer-background-color + .color-swatch', { hidden: true });
+  assert.equal(
+    await page.$eval('#background-more', (element) => element.hasAttribute('hidden')),
+    true
+  );
   await page.select('#composer-background-type', 'image');
+  await page.waitForSelector('#background-file', { visible: true });
   const uploadedBackground = page.waitForResponse(
     (response) =>
       response.url().endsWith('/api/v1/backgrounds') && response.request().method() === 'POST'
@@ -393,7 +456,7 @@ try {
     const rejected = await fetch(base + '/api/v1/backgrounds', { method: 'POST', body: form });
     assert.equal(rejected.status, expected);
   }
-  await click(page, '#background-editor > summary');
+  await click(page, '#editor-tab-export');
   await page.waitForSelector('#canvas[aria-busy=false]');
   await click(page, '#manage-preset');
   await page.waitForSelector('#preset-dialog[open]', { timeout: 7000 });
@@ -406,6 +469,7 @@ try {
   assert.ok(presetId);
   await page.select('#ratio', '16:9');
   await page.select('#logo-position', 'top-right');
+  await click(page, '#editor-tab-export');
   await page.waitForSelector('#canvas[aria-busy=false]');
   await click(page, '#manage-preset');
   await page.waitForSelector('#preset-dialog[open]', { timeout: 7000 });

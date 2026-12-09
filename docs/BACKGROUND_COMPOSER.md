@@ -1,6 +1,11 @@
 # Background Composer
 
-Open a capture, use the pencil beside **Preview**, then open **Background**. Choose Social Dark, LonoUp Green, Clean White, Blurred README, or Story Vertical to start. Turn on **Use canvas and background** to configure a composition from scratch. The controls update the existing preview. **Save image preset** stores the composition together with the crop and watermark. Select that preset in **Batch** to apply it to every item and ZIP output.
+Open a capture and use the pencil beside **Preview**. The editor keeps your changes as you switch tabs and updates the preview as you work.
+
+1. In **Crop & Size**, use **Screenshot crop** to select the retained part of the screenshot and **Export canvas** to select the aspect ratio of the finished image. Enable **Use canvas and background** to set the canvas ratio and outer padding manually.
+2. In **Background**, choose a style thumbnail such as Social Dark, LonoUp Green, Clean White, Blurred README, or Story Vertical. You can also select a backdrop type and adjust its settings. Open **More options** for additional controls such as background scale and position. Click a color swatch to choose from the palette, enter a six-digit HEX color, or open the system color picker.
+3. In **Frame**, enable the card to set its radius, shadow, and inner padding. **More options** contains its fill, border, alignment, fit, scale, and offsets. In **Logo**, select a brand and logo, then use **Drag logo** to place it on the preview.
+4. Use **Save edits** to update the capture in History. To reuse the composition, open **Export** and choose **Save image preset**. That preset includes the canvas, backdrop, frame, crop, and watermark. Select it in **Batch** to apply it to every item and ZIP output.
 
 The original image and capture process remain separate from the composition. The renderer draws the output canvas, background, optional card and its shadow, foreground screenshot, then the logo. The original crop ratio controls which screenshot pixels are retained. The canvas ratio controls the finished image dimensions. The default Contain fit preserves screenshot proportions and avoids foreground enlargement. Cover and Stretch fill the available card area.
 
