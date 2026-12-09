@@ -46,6 +46,35 @@ test('composer produces solid and directional gradient backgrounds and preserves
   expect((await pixel(output, width - 3, 2))[2]).toBeGreaterThan(240);
 });
 
+test('card offsets can use the canvas padding when the card fills the inner area', async () => {
+  const render = (offsetX: number, offsetY: number) =>
+    renderImage(
+      screenshot,
+      null,
+      edit({
+        canvas: { ratio: '1:1', padding: 0.1 },
+        card: { fit: 'cover', padding: 0, radius: 0, shadow: 0, offsetX, offsetY },
+      }),
+      false
+    );
+  const centered = await render(0, 0);
+  const { width, height } = await sharp(centered).metadata();
+  const x = Math.floor(width / 2);
+  const y = Math.floor(height / 2);
+  expect((await pixel(centered, x, 0))[3]).toBe(0);
+  expect((await pixel(centered, x, height - 1))[3]).toBe(0);
+
+  const topLeft = await render(-0.5, -0.5);
+  expect((await pixel(topLeft, x, 0))[3]).toBe(255);
+  expect((await pixel(topLeft, 0, y))[3]).toBe(255);
+  expect((await pixel(topLeft, x, height - 1))[3]).toBe(0);
+
+  const bottomRight = await render(0.5, 0.5);
+  expect((await pixel(bottomRight, x, height - 1))[3]).toBe(255);
+  expect((await pixel(bottomRight, width - 1, y))[3]).toBe(255);
+  expect((await pixel(bottomRight, x, 0))[3]).toBe(0);
+});
+
 test('rounded frame, border, padding, shadow and JPEG/WebP transparency', async () => {
   const config = edit({
     canvas: { padding: 0.18 },
