@@ -23,6 +23,7 @@
     "dev": "bun --hot ./src/server/index.ts",
     "demo": "bun ./src/server/index.ts",
     "start": "bun ./src/server/index.ts",
+    "start:remote-mcp": "bun ./src/agent/remote.ts",
     "worker:dev": "wrangler dev",
     "worker:dev:remote": "wrangler dev --remote",
     "worker:deploy": "wrangler deploy",
@@ -62,12 +63,15 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "fflate": "^0.8.4",
     "ipaddr.js": "^2.5.0",
+    "jose": "^6.3.1",
     "puppeteer": "^24.43.1",
     "sharp": "^0.35.6",
-    "zod": "^3.25.76"
+    "zod": "^3.25.76",
+    "zod-to-json-schema": "^3.25.1"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260621.1",
