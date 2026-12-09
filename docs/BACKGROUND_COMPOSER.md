@@ -29,7 +29,7 @@ The existing capture edit, preview, export and preset endpoints accept these opt
 | `card.align` | `center`, `top`, `bottom`, `left`, `right` and the four corner positions |
 | `card.offsetX`, `card.offsetY`, `card.scale` | Offsets −0.5 to 0.5 of the shorter canvas edge, and scale 0.2–1 |
 
-The composition is capped at 1,920 px on its longest side. Long screenshots are sized without creating an oversized intermediate. When the background is translucent, the resulting transparency is retained behind the card.
+Canvas padding sets the card's initial fit and alignment. Offsets can move the card into that padding, up to the canvas edge. The composition is capped at 1,920 px on its longest side. Long screenshots are sized without creating an oversized intermediate. When the background is translucent, the resulting transparency is retained behind the card.
 
 ## Local background library
 

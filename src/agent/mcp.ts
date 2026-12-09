@@ -4,9 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { CaptureError, modes, themes } from '../capture/input';
+import { CaptureError } from '../capture/input';
 import { composerInput } from '../capture/composer-schema';
-import { formats, positions, ratios } from '../capture/schema';
+import { formats, ratios } from '../capture/schema';
+import { exportImage, json } from './capture-client';
+import { result } from './tool-result';
+import { captureSchema, id, overlaySchema, selection, unit } from './tool-schema';
 
 const root = resolve(import.meta.dir, '../..');
 const server = new McpServer(

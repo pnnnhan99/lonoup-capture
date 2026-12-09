@@ -193,12 +193,10 @@ function frameGeometry(canvas: Size, crop: Size, padding: number, card: Card) {
     : room;
   const width = content.width + 2 * margin;
   const height = content.height + 2 * margin;
-  const along = (space: number, fraction: number, offset: number) =>
-    clamp(
-      Math.round(inset + (space - 2 * inset) * fraction + offset * shorter(canvas)),
-      inset,
-      space - inset
-    );
+  const along = (space: number, fraction: number, offset: number) => {
+    const aligned = inset + (space - 2 * inset) * fraction;
+    return clamp(Math.round(aligned + offset * shorter(canvas)), 0, space);
+  };
   const x = card.align.endsWith('left') ? 0 : card.align.endsWith('right') ? 1 : 0.5;
   const y = card.align.startsWith('top') ? 0 : card.align.startsWith('bottom') ? 1 : 0.5;
   const rect = rectangle(
