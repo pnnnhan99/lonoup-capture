@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import type { HTTPRequest, Page } from 'puppeteer';
 import sharp from 'sharp';
 import { publicAddress, repositoryUrl, targetUrl } from '../src/capture/input';
-import { controlNetwork, resolvePublic } from '../src/capture/network';
+import { controlNetwork, pinPublicAddresses, resolvePublic } from '../src/capture/network';
 import { cropGeometry, normalizeLogo, renderImage } from '../src/capture/images';
 import { defaultOverlay, edit, formats, ratios } from '../src/capture/schema';
 import { BatchQueue } from '../src/capture/batch';
@@ -58,6 +58,22 @@ test('public URL policy handles IPv4, IPv6 and GitHub repository normalization',
     )?.href
   ).toBe('https://github.com/octocat/Spoon-Knife');
   expect(repositoryUrl(targetUrl('https://github.com/topics/typescript'))).toBeNull();
+});
+
+test('a capture reuses its first verified DNS answer for every request to a host', async () => {
+  let calls = 0;
+  const resolve = async () => {
+    calls++;
+    if (calls > 1) throw new Error('blocked_target');
+    return ['8.8.8.8'];
+  };
+  const pinned = pinPublicAddresses(resolve);
+  const first = pinned('example.com');
+  expect(pinned('example.com')).toBe(first);
+  expect(await first).toEqual(['8.8.8.8']);
+  expect(await pinned('example.com')).toEqual(['8.8.8.8']);
+  expect(calls).toBe(1);
+  await expect(pinPublicAddresses(resolve)('example.com')).rejects.toThrow('blocked_target');
 });
 
 test('browser request guard blocks private redirects and subresources before transport', async () => {

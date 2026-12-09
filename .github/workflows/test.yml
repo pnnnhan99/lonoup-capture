@@ -26,6 +26,8 @@ jobs:
           bun run typecheck
           bun run lint
       - name: Run tests
+        env:
+          CAPTURE_REMOTE_PROTOCOL_ONLY: '1'
         run: bun test
       - name: Build library and local app
         run: |
@@ -41,6 +43,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun x puppeteer browsers install chrome
       - run: bun run test:mvp:browser
+      - run: bun test test/remote-mcp.test.ts
   docker-acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 12
