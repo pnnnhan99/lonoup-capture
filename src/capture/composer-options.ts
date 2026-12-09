@@ -7,6 +7,7 @@ export const backgroundTypes = [
   'image',
 ] as const;
 export const imageFits = ['cover', 'contain', 'fill'] as const;
+export const cardStyles = ['plain', 'browser'] as const;
 export const alignments = [
   'top-left',
   'top',
@@ -35,6 +36,7 @@ export const defaultBackground = {
 };
 export const defaultCard = {
   enabled: true,
+  style: 'plain' as (typeof cardStyles)[number],
   color: '#ffffff',
   radius: 0.035,
   shadow: 0.4,

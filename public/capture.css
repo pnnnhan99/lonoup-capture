@@ -883,6 +883,14 @@ select:disabled {
 [data-style='lonoupGreen'] .style-sample {
   background: linear-gradient(135deg, var(--brand), var(--accent));
 }
+[data-style='browserShowcase'] .style-sample {
+  background: linear-gradient(135deg, #45d574, #087746);
+}
+[data-style='browserShowcase'] .style-sample::before {
+  border-color: #d1d8d4;
+  background: linear-gradient(#e6eae7 25%, #fff 25%);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+}
 [data-style='cleanWhite'] .style-sample {
   background: #f4f4f5;
 }

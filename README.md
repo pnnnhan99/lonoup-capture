@@ -30,6 +30,8 @@ bun run start
 
 **README framing** adds the GitHub README header, limits capture to the first visible section, and sets a maximum image height. Positive top offsets trim the start and positive bottom offsets extend the end. Long READMEs are clipped to the height and pixel limits. For repositories without a visible README, choose **Capture overview**. Viewport and full-page modes are also available for public webpages.
 
+For a README framed in a browser window on a green gradient, choose **Background → Browser Showcase**, then click **Download image**. Enable **Include README header** before capture to include the GitHub tabs.
+
 Open **Batch**, paste up to 10 public URLs on separate lines, and choose one brand, preset, and capture theme. The queue validates URLs, collapses duplicate repository links, and captures one item at a time. Cancel pending items while the current item finishes, or retry a failed item. Open individual previews, download individual images, or download a ZIP of completed outputs up to 48 MiB. Batch progress is held for the current app process. Completed images remain in History subject to its retention limits.
 
 ## Storage and local deployment

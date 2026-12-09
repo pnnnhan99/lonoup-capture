@@ -11,7 +11,7 @@ Example arguments for `export_capture`
   "presetId": "<saved preset UUID>",
   "canvas": { "ratio": "9:16", "padding": 0.08 },
   "background": { "type": "gradient", "gradient": { "from": "#043c29", "to": "#02ac3e", "angle": 135 } },
-  "card": { "enabled": true, "radius": 0.04, "shadow": 0.45 }
+  "card": { "enabled": true, "style": "browser", "radius": 0.04, "shadow": 0.45 }
 }
 ```
 

@@ -3,6 +3,7 @@ import { CaptureError } from './input';
 import {
   alignments,
   backgroundTypes,
+  cardStyles,
   defaultBackground,
   defaultCanvas,
   defaultCard,
@@ -55,6 +56,7 @@ const borderSchema = z
 const cardSchema = z
   .object({
     enabled: z.boolean().default(defaultCard.enabled),
+    style: z.enum(cardStyles).default(defaultCard.style),
     color: color.default(defaultCard.color),
     radius: z.number().min(0).max(0.35).default(defaultCard.radius),
     shadow: fraction.default(defaultCard.shadow),

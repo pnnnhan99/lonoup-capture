@@ -388,6 +388,27 @@ try {
   await page.select('#format', 'png');
   await page.waitForSelector('#canvas[aria-busy=false]');
   await click(page, '#editor-tab-background');
+  await click(page, '[data-style=browserShowcase]');
+  await page.waitForSelector('#canvas[aria-busy=false]');
+  assert.equal(
+    await page.$eval('#composer-card-style', (node) => (node as HTMLSelectElement).value),
+    'browser'
+  );
+  const showcasePreview = await page.$eval('#preview-image', async (node) =>
+    Array.from(new Uint8Array(await (await fetch((node as HTMLImageElement).src)).arrayBuffer()))
+  );
+  const showcaseDownload = page.waitForResponse((response) => response.url().endsWith('/export'));
+  await click(page, '#download');
+  const showcaseResponse = await showcaseDownload;
+  assert.equal(showcaseResponse.status(), 200);
+  const showcaseFilename = showcaseResponse
+    .headers()
+    ['content-disposition']?.match(/filename="([^"]+)"/)?.[1];
+  assert.ok(showcaseFilename);
+  for (let i = 0; i < 100 && !readdirSync(downloadDir).includes(showcaseFilename); i++) {
+    await Bun.sleep(100);
+  }
+  assert.deepEqual(readFileSync(join(downloadDir, showcaseFilename)), Buffer.from(showcasePreview));
   await click(page, '[data-style=storyVertical]');
   await page.waitForFunction(() => {
     const image = document.querySelector<HTMLImageElement>('#preview-image');
