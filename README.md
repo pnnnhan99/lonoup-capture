@@ -94,6 +94,10 @@ To export a framed capture, pass `canvas`, `background` and `card` to `export_ca
 
 Other MCP clients can launch the same STDIO server from the repository root with `bun ./src/agent/mcp.ts`. Set `CAPTURE_MCP_PORT` in the MCP server’s environment if Capture uses a port other than 3000. The MCP server connects to the loopback API and uses the same URL checks as the app.
 
+## Remote MCP for ChatGPT
+
+Run the optional gateway with `bun run start:remote-mcp` after configuring an OAuth issuer, an approved subject, and an HTTPS endpoint. It exposes `capture_and_send_image`, which sends actual MCP image bytes and a preview widget. Local HTTPS capture and ChatGPT web rendering have separate acceptance criteria. [Connection guide](docs/CHATGPT_INTEGRATION.md) · [Security](docs/REMOTE_MCP_SECURITY.md) · [Acceptance](docs/CHATGPT_ACCEPTANCE.md)
+
 ## Upstream attribution
 
 LonoUp Capture is based on [jinzhongjia/screenshot](https://github.com/jinzhongjia/screenshot), release 0.0.5. The package name, upstream library exports, examples, and [Chinese documentation](README.zh-CN.md) retain that attribution. Upstream package metadata declares MIT. The full upstream copyright and permission notice remains unverified. See the dated source and archive checks before redistributing. [License history evidence](docs/MVP_ACCEPTANCE.md#upstream-license-evidence)
