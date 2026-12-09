@@ -136,41 +136,15 @@ a {
   gap: 24px;
 }
 .wordmark {
-  color: var(--ink);
-  font-size: 19px;
-  font-weight: 750;
-  text-decoration: none;
-  letter-spacing: -0.5px;
-  display: flex;
-  gap: 11px;
-  align-items: center;
-  white-space: nowrap;
+  display: block;
+  flex: none;
+  align-self: flex-start;
 }
-.wordmark b {
-  font-weight: 500;
-}
-.mark {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  background: var(--action);
-  border-radius: 9px;
-}
-.mark i {
-  border: 2px solid #fff;
-  width: 17px;
-  height: 13px;
-  border-radius: 3px;
-  display: grid;
-  place-items: center;
-}
-.mark i::after {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
+.wordmark img {
+  display: block;
+  object-fit: cover;
+  border-radius: 8px;
+  background: light-dark(transparent, #f4f4f5);
 }
 nav {
   display: flex;
