@@ -1,5 +1,7 @@
 import homepage from '../../public/demo.html';
 import sharp from 'sharp';
+import { MAX_BACKGROUND_UPLOAD, normalizeBackground } from '../capture/composer';
+import type { Composer } from '../capture/composer-options';
 import { zipSync } from 'fflate';
 import { BatchQueue, MAX_ZIP_BYTES } from '../capture/batch';
 import { DEVICE_PRESETS, getDevice } from '../core/devices';
@@ -135,9 +137,17 @@ async function readNamedLogo(request: Request) {
   return { name: brandName, logo };
 }
 
-function validatedEdit(input: Record<string, unknown>) {
+function validatedEdit(input: Record<string, unknown>, composerDefaults?: Composer) {
   const brandId = optionalId(input.brandId);
-  const config = edit(input, brandId ? store.brand(brandId).overlay : defaultOverlay);
+  const config = edit(
+    input,
+    brandId ? store.brand(brandId).overlay : defaultOverlay,
+    composerDefaults
+  );
+  if (config.background?.imageAssetId) store.background(config.background.imageAssetId);
+  if (config.background?.type === 'image' && !config.background.imageAssetId) {
+    throw new CaptureError('background_missing', 422);
+  }
   if (brandId) store.logoAsset(brandId, config.logoId);
   return config;
 }
@@ -162,14 +172,17 @@ async function readCaptureEdit(request: Request, captureId?: string) {
   const brandId = selectedBrand === undefined ? base.brandId : selectedBrand;
   const sameBrand = brandId === base.brandId;
   const rule = sameBrand ? base.overlay : brandId ? store.brand(brandId).overlay : defaultOverlay;
-  return validatedEdit({
-    ...base,
-    ...overrides,
-    brandId,
-    logoId:
-      overrides.logoId === undefined ? (sameBrand ? base.logoId : undefined) : overrides.logoId,
-    overlay: overlay(overrides.overlay, rule),
-  });
+  return validatedEdit(
+    {
+      ...base,
+      ...overrides,
+      brandId,
+      logoId:
+        overrides.logoId === undefined ? (sameBrand ? base.logoId : undefined) : overrides.logoId,
+      overlay: overlay(overrides.overlay, rule),
+    },
+    base
+  );
 }
 
 const images = new Map<string, Buffer>();
@@ -205,13 +218,19 @@ function renderedCapture(id: string, config: Edit, preview = false) {
   store.capture(id);
   const logo = config.brandId ? store.logoAsset(config.brandId, config.logoId) : null;
   const { brandId: _brandId, logoId: _logoId, ...visual } = config;
-  const key = JSON.stringify([id, logo, { ...visual, format: preview ? 'png' : config.format }]);
+  const flattenPreview =
+    preview && config.format === 'jpeg' && (config.canvas || config.background || config.card);
+  const outputFormat = flattenPreview ? 'jpeg-preview' : preview ? 'png' : config.format;
+  const key = JSON.stringify([id, logo, { ...visual, format: outputFormat }]);
   return cachedImage(key, () =>
     renderImage(
       store.original(id),
       config.brandId ? store.logo(config.brandId, config.logoId) : null,
       config,
-      preview
+      preview,
+      config.background?.type === 'image' && config.background.imageAssetId
+        ? store.backgroundImage(config.background.imageAssetId)
+        : undefined
     )
   );
 }
@@ -460,6 +479,30 @@ async function api(request: Request, path: string) {
     }
     if (id && action === 'zip' && method === 'GET') return batchZip(id);
   }
+  if (resource === 'backgrounds' && !action) {
+    if (!id && method === 'GET') return json(store.backgrounds());
+    if (id && method === 'GET') return image(store.backgroundImage(id), 'webp');
+    if (id && method === 'DELETE') {
+      store.deleteBackground(id);
+      return deleted();
+    }
+    if (!id && method === 'POST') {
+      if (!request.headers.get('content-type')?.startsWith('multipart/form-data;')) {
+        throw new CaptureError('invalid_fields', 415);
+      }
+      const form = await request.formData().catch(() => null);
+      const file = form?.get('image');
+      if (!form || !(file instanceof File) || Array.from(form.keys()).length !== 2) {
+        throw new CaptureError('invalid_background', 422);
+      }
+      if (file.size > MAX_BACKGROUND_UPLOAD) throw new CaptureError('upload_too_large', 413);
+      const label = name(form.get('name'));
+      const asset = await imageJob(async () =>
+        normalizeBackground(new Uint8Array(await file.arrayBuffer()))
+      );
+      return json(store.addBackground(label, asset), 201);
+    }
+  }
   if (resource === 'presets' && !action) {
     if (method === 'GET') return json(id ? store.preset(id) : store.presets());
     if ((!id && method === 'POST') || (id && method === 'PATCH')) {
@@ -557,7 +600,7 @@ const server = Bun.serve({
   port,
   hostname,
   development: false,
-  maxRequestBodySize: MAX_UPLOAD + 16384,
+  maxRequestBodySize: MAX_BACKGROUND_UPLOAD + 16384,
   idleTimeout: 70,
   routes: { '/': homepage },
   async fetch(request) {

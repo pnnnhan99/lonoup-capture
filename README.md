@@ -23,7 +23,8 @@ bun run start
 2. Paste a repository URL in **Capture**, or use **Paste URL**. Auto detect captures the visible GitHub README in your chosen light or dark theme. Use **Capture & download** to apply your saved defaults and download in one step.
 3. Use **Copy image** for a PNG on the clipboard. If image writes are unavailable, Capture downloads the selected export format. **Capture again** repeats the last successful URL and options in this tab. Capture remembers the last mode, theme, and README framing across reloads.
 4. Select the pencil icon beside **Preview** to choose PNG, JPEG, or WebP, change the ratio or zoom, pan the crop, or drag a logo to a custom position. **Save image preset** stores a named edit. To keep a different watermark for a ratio, switch to that ratio, adjust the watermark, and update the preset. Choose a default preset in **Settings**.
-5. **History** keeps originals and saved edits. Exporting or clicking **Save edits** saves the current edit. **Restore capture defaults** loads the current saved defaults. **Reset** resets the crop and logo placement for the selected brand.
+5. In the image editor, open **Background** to choose a quick style or set a canvas, backdrop, and card. Save the composition as an image preset to reuse it in Capture or Batch. [Background Composer and API](docs/BACKGROUND_COMPOSER.md)
+6. **History** keeps originals and saved edits. Exporting or clicking **Save edits** saves the current edit. **Restore capture defaults** loads the current saved defaults. **Reset** resets the crop and logo placement for the selected brand.
 
 **README framing** adds the GitHub README header, limits capture to the first visible section, and sets a maximum image height. Positive top offsets trim the start and positive bottom offsets extend the end. Long READMEs are clipped to the height and pixel limits. For repositories without a visible README, choose **Capture overview**. Viewport and full-page modes are also available for public webpages.
 
@@ -88,6 +89,8 @@ Start Capture with `bun run start` and open this repository in Codex. In a trust
 | `get_capture_settings` | `{}` |
 
 Pass saved brand and preset UUIDs to `capture_image` or `export_capture`. In an export, an explicit ratio selects the preset watermark for that ratio. Exports are written to `out/capture/` with repository-based filenames, and the tool returns the full path. API errors include an error code and HTTP status in the MCP result.
+
+To export a framed capture, pass `canvas`, `background` and `card` to `export_capture`, or select a preset that contains them. [Background Composer MCP examples](docs/MCP_BACKGROUND_COMPOSER.md)
 
 Other MCP clients can launch the same STDIO server from the repository root with `bun ./src/agent/mcp.ts`. Set `CAPTURE_MCP_PORT` in the MCP server’s environment if Capture uses a port other than 3000. The MCP server connects to the loopback API and uses the same URL checks as the app.
 

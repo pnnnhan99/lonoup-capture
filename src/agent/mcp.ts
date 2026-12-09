@@ -4,11 +4,9 @@ import { randomUUID } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { CaptureError } from '../capture/input';
-import { formats, ratios } from '../capture/schema';
-import { exportImage, json } from './capture-client';
-import { captureSchema, id, overlaySchema, selection, unit } from './tool-schema';
-import { result } from './tool-result';
+import { CaptureError, modes, themes } from '../capture/input';
+import { composerInput } from '../capture/composer-schema';
+import { formats, positions, ratios } from '../capture/schema';
 
 const root = resolve(import.meta.dir, '../..');
 const server = new McpServer(
@@ -101,6 +99,7 @@ server.registerTool(
     inputSchema: z
       .object({
         captureId: id,
+        ...composerInput,
         format: z.enum(formats).optional(),
         ratio: z.enum(ratios).optional(),
         ...selection,

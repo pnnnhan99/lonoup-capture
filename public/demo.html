@@ -227,6 +227,49 @@
                   /></label>
                 </div>
               </div>
+              <details class="control-group composer" id="background-editor">
+                <summary data-t="backgroundComposer">Background</summary>
+                <label
+                  ><span data-t="backgroundStyle">Quick style</span
+                  ><select id="composer-style"></select
+                ></label>
+                <label class="checkbox"
+                  ><input type="checkbox" id="composer-enabled" /><span data-t="enableComposer"
+                    >Use canvas and background</span
+                  ></label
+                >
+                <div id="composer-controls" hidden>
+                  <fieldset class="composer-section">
+                    <legend data-t="composerCanvas">Canvas</legend>
+                    <div id="composer-canvas" class="composer-grid"></div>
+                  </fieldset>
+                  <fieldset class="composer-section">
+                    <legend data-t="backgroundComposer">Background</legend>
+                    <div id="composer-background" class="composer-grid"></div>
+                    <div class="composer-assets" data-composer-mode="image" hidden>
+                      <label
+                        ><span data-t="backgroundAsset">Saved background</span
+                        ><select id="background-asset"></select
+                      ></label>
+                      <label
+                        ><span data-t="uploadBackground">Upload a background</span
+                        ><input
+                          type="file"
+                          id="background-file"
+                          accept="image/png,image/jpeg,image/webp"
+                        /><small data-t="backgroundAssetHint"
+                          >PNG, JPEG or WebP, up to 8 MiB.</small
+                        ></label
+                      >
+                      <button id="background-remove" type="button" data-t="delete">Delete</button>
+                    </div>
+                  </fieldset>
+                  <fieldset class="composer-section">
+                    <legend data-t="composerCard">Card</legend>
+                    <div id="composer-card" class="composer-grid"></div>
+                  </fieldset>
+                </div>
+              </details>
               <div class="control-group export">
                 <label
                   ><span data-t="dragPreview">Drag on preview</span>
