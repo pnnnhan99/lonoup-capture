@@ -20,7 +20,7 @@ bun run start
 ```
 
 1. Add a still transparent PNG or WebP in **Brands**. The first brand becomes the default. A brand can keep a primary logo and up to four named alternatives.
-2. Paste a repository URL in **Capture**, or use **Paste URL**. Auto detect captures the visible GitHub README in your chosen light or dark theme. Use **Capture & download** to apply your saved defaults and download in one step.
+2. Paste a repository URL in **Capture**, or use **Paste URL**. Auto detect captures the visible GitHub README in your chosen light or dark theme. Use **Capture & download** to capture and download in one step. When you repeat that action with the same source and capture settings, it carries over the open capture's edits.
 3. Use **Copy image** for a PNG on the clipboard. If image writes are unavailable, Capture downloads the selected export format. **Capture again** repeats the last successful URL and options in this tab. Capture remembers the last mode, theme, and README framing across reloads.
 4. Select the pencil icon beside **Preview** to open the editor. **Crop & Size** sets the screenshot crop and the finished canvas ratio. Open **Zoom and position** to fine-tune the crop or drag it in the preview. **Background** offers quick styles and backdrop settings, **Frame** styles and positions the image card, and **Logo** places a watermark. Use the color swatches to choose a brand color or enter a HEX value. [Background Composer and API](docs/BACKGROUND_COMPOSER.md)
 5. Choose PNG, JPEG, or WebP in **Export**. Use **Save image preset** there to reuse the full composition in Capture or Batch. To keep a different watermark for a ratio, switch to that ratio, adjust the watermark, and update the preset. Choose a default preset in **Settings**.

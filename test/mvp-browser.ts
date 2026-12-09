@@ -599,6 +599,57 @@ try {
     await Bun.sleep(100);
   }
   assert.equal((await sharp(readFileSync(fallbackFile)).metadata()).format, 'png');
+
+  if (await page.$eval('#advanced-editor', (node) => (node as HTMLElement).hidden)) {
+    await click(page, '#toggle-editor');
+  }
+  await click(page, '#editor-tab-crop');
+  await page.focus('#composer-canvas-padding');
+  await page.keyboard.press('End');
+  await page.waitForSelector('#canvas[aria-busy=false]');
+  await click(page, '#save-edit');
+  await page.waitForFunction(
+    () => document.querySelector('#edit-save-status')?.textContent === 'Edits saved to History.'
+  );
+  const saved = (await (
+    await fetch(base + '/api/v1/captures/' + quickCapture.id)
+  ).json()) as ReturnType<CaptureStore['capture']>;
+  assert.equal(saved.editor.canvas?.padding, 0.35, 'Save edits keeps the new canvas padding');
+
+  const adjustedQuick = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/captures') && response.request().method() === 'POST'
+  );
+  const adjustedDownload = page.waitForResponse((response) => response.url().endsWith('/export'));
+  await click(page, '#capture-download');
+  const [adjustedRecord, adjustedExport] = await Promise.all([adjustedQuick, adjustedDownload]);
+  assert.equal(adjustedRecord.status(), 201);
+  assert.equal(adjustedExport.status(), 200);
+  const adjusted = (await adjustedRecord.json()) as ReturnType<CaptureStore['capture']>;
+  assert.equal(
+    adjusted.editor.canvas?.padding,
+    0.35,
+    'Capture and download keeps the edited padding'
+  );
+  const adjustedPreview = await fetch(base + '/api/v1/captures/' + adjusted.id + '/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(adjusted.editor),
+  });
+  assert.equal(adjustedPreview.status, 200);
+  const adjustedFilename = adjustedExport
+    .headers()
+    ['content-disposition']?.match(/filename="([^"]+)"/)?.[1];
+  assert.ok(adjustedFilename);
+  for (let i = 0; i < 100 && !readdirSync(downloadDir).includes(adjustedFilename); i++) {
+    await Bun.sleep(100);
+  }
+  assert.deepEqual(
+    readFileSync(join(downloadDir, adjustedFilename)),
+    Buffer.from(await adjustedPreview.arrayBuffer())
+  );
+  await page.waitForSelector('#canvas[aria-busy=false]');
+
   await page.evaluate(async (url) => {
     Reflect.deleteProperty(navigator, 'clipboard');
     await navigator.clipboard.writeText(url);
@@ -619,6 +670,7 @@ try {
   const repeatRecord = await repeated.json();
   assert.equal(repeatRecord.url, quickCapture.url);
   assert.equal(repeatRecord.height, quickCapture.height);
+  assert.equal(repeatRecord.editor.canvas?.padding, 0.35);
 
   await click(page, '[data-view=batch]');
   await page.select('#batch-preset', presetId);
