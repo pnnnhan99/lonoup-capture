@@ -43,3 +43,9 @@ Uploads accept still PNG, JPEG and WebP, with an 8 MiB request-image limit and a
 ## MCP
 
 Pass the same `canvas`, `background` and `card` objects to `export_capture`, or reference a named preset with `presetId`. Use `list_presets` to identify saved presets. See [the MCP examples](MCP_BACKGROUND_COMPOSER.md).
+
+## Verification
+
+- `bun test`, 102 passed, one pre-existing skip, no failures. Composer tests cover pixel output, gradient direction, card border and shadow, image opacity, JPEG matte, WebP alpha, upload limits, and persistence after reopening SQLite.
+- `bun run test:mvp:browser` passed on Windows. It checks the Story Vertical preview, an uploaded background, invalid and oversized uploads, preset reuse in a real capture and Batch ZIP, byte-for-byte PNG preview/export parity, and a background override through Codex STDIO.
+- Lint, typecheck, library and app builds, Worker dry run, and Docker acceptance with the Chromium sandbox enabled passed.
