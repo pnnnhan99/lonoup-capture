@@ -56,7 +56,9 @@
               maxlength="2048"
               placeholder="https://github.com/owner/repository"
           /></label>
-          <button id="paste-url" type="button" data-t="pasteUrl">Paste URL</button>
+          <button id="paste-url" type="button" data-icon="clipboard">
+            <span data-t="pasteUrl">Paste URL</span>
+          </button>
           <label
             ><span data-t="captureMode">Capture mode</span
             ><select id="capture-mode">
@@ -75,10 +77,11 @@
             </select></label
           >
           <button type="submit" class="primary" id="capture-button">
-            <span id="capture-icon" aria-hidden="true">◎</span><span data-t="capture">Capture</span>
+            <span id="capture-icon" data-icon="capture" aria-hidden="true"></span
+            ><span data-t="capture">Capture</span>
           </button>
-          <button type="submit" class="primary" id="capture-download" data-t="captureDownload">
-            Capture &amp; download
+          <button type="submit" class="primary" id="capture-download" data-icon="download">
+            <span data-t="captureDownload">Capture &amp; download</span>
           </button>
           <details class="readme-options" id="readme-options">
             <summary data-t="readmeOptions">README framing</summary>
@@ -116,14 +119,20 @@
         </form>
         <div id="fallback" class="fallback" hidden>
           <span data-t="readme_missing">No visible README was found.</span
-          ><button id="overview-button" type="button" data-t="tryOverview">Capture overview</button>
+          ><button id="overview-button" type="button" data-icon="capture">
+            <span data-t="tryOverview">Capture overview</span>
+          </button>
         </div>
         <div id="result-actions" class="result-actions" hidden>
-          <button class="primary" id="download" type="button" data-t="download">
-            Download image
+          <button class="primary" id="download" type="button" data-icon="download">
+            <span data-t="download">Download image</span>
           </button>
-          <button id="copy-image" type="button" data-t="copyImage">Copy image</button>
-          <button id="capture-again" type="button" data-t="captureAgain">Capture again</button>
+          <button id="copy-image" type="button" data-icon="copy">
+            <span data-t="copyImage">Copy image</span>
+          </button>
+          <button id="capture-again" type="button" data-icon="refresh">
+            <span data-t="captureAgain">Capture again</span>
+          </button>
         </div>
         <div class="editor">
           <section class="card preview" aria-labelledby="preview-title">
@@ -132,6 +141,7 @@
               <span id="dimensions" class="dimensions"></span>
               <button
                 class="edit-icon"
+                data-icon="edit"
                 id="toggle-editor"
                 type="button"
                 aria-label="Edit image"
@@ -139,9 +149,7 @@
                 aria-controls="advanced-editor"
                 aria-expanded="false"
                 disabled
-              >
-                <span aria-hidden="true">&#9998;</span>
-              </button>
+              ></button>
             </header>
             <div class="canvas" id="canvas" aria-busy="false">
               <div class="empty" id="empty-preview">
@@ -250,8 +258,8 @@
                   <details class="editor-more" id="crop-more">
                     <summary data-t="cropPosition">Zoom and position</summary>
                     <div class="editor-stack">
-                      <button id="drag-crop" type="button" aria-pressed="false" data-t="panCrop">
-                        Pan crop
+                      <button id="drag-crop" type="button" aria-pressed="false" data-icon="move">
+                        <span data-t="panCrop">Pan crop</span>
                       </button>
                       <label class="slider"
                         ><span data-t="zoom">Crop zoom</span><output id="zoom-value"></output
@@ -281,8 +289,8 @@
                     >
                     <div id="composer-canvas" class="editor-stack"></div>
                   </fieldset>
-                  <button type="button" id="reset" class="quiet editor-reset" data-t="resetCrop">
-                    Reset crop
+                  <button type="button" id="reset" class="quiet editor-reset" data-icon="reset">
+                    <span data-t="resetCrop">Reset crop</span>
                   </button>
                 </div>
                 <div
@@ -315,7 +323,9 @@
                         >PNG, JPEG or WebP, up to 8 MiB.</small
                       ></label
                     >
-                    <button id="background-remove" type="button" data-t="delete">Delete</button>
+                    <button id="background-remove" type="button" data-icon="delete">
+                      <span data-t="delete">Delete</span>
+                    </button>
                   </div>
                   <details class="editor-more" id="background-more" hidden>
                     <summary data-t="moreOptions">More options</summary>
@@ -354,8 +364,8 @@
                     ><select id="editor-logo"></select
                   ></label>
                   <div id="overlay-controls" class="overlay-controls" hidden>
-                    <button type="button" id="drag-logo" aria-pressed="false" data-t="moveLogo">
-                      Move logo
+                    <button type="button" id="drag-logo" aria-pressed="false" data-icon="move">
+                      <span data-t="moveLogo">Move logo</span>
                     </button>
                     <label
                       ><span data-t="position">Logo position</span
@@ -401,22 +411,22 @@
                     ><select id="editor-preset"></select
                   ></label>
                   <div class="editor-stack editor-actions">
-                    <button id="restore-default" type="button" data-t="restoreDefault">
-                      Restore capture defaults
+                    <button id="restore-default" type="button" data-icon="reset">
+                      <span data-t="restoreDefault">Restore capture defaults</span>
                     </button>
-                    <button id="manage-preset" type="button" data-t="savePreset">
-                      Save image preset
+                    <button id="manage-preset" type="button" data-icon="save">
+                      <span data-t="savePreset">Save image preset</span>
                     </button>
-                    <button id="save-capture-defaults" type="button" data-t="saveCaptureDefaults">
-                      Save as default
+                    <button id="save-capture-defaults" type="button" data-icon="save">
+                      <span data-t="saveCaptureDefaults">Save as default</span>
                     </button>
                   </div>
                 </div>
               </div>
               <footer class="editor-footer">
                 <span id="edit-save-status" role="status"></span>
-                <button id="save-edit" type="button" class="primary" data-t="saveEdit" disabled>
-                  Save edits
+                <button id="save-edit" type="button" class="primary" data-icon="save" disabled>
+                  <span data-t="saveEdit">Save edits</span>
                 </button>
               </footer>
             </fieldset>
@@ -454,8 +464,8 @@
               <option value="dark" data-t="dark">Dark</option>
             </select>
           </label>
-          <button type="submit" class="primary" id="batch-start" data-t="batchStart">
-            Start batch
+          <button type="submit" class="primary" id="batch-start" data-icon="layers">
+            <span data-t="batchStart">Start batch</span>
           </button>
         </form>
         <section id="batch-results" hidden aria-labelledby="batch-results-title">
@@ -466,8 +476,12 @@
               <progress id="batch-progress" aria-labelledby="batch-summary"></progress>
             </div>
             <div class="result-actions">
-              <button type="button" id="batch-cancel" data-t="batchCancel">Cancel pending</button>
-              <button type="button" id="batch-zip" data-t="batchZip">Download ZIP</button>
+              <button type="button" id="batch-cancel" data-icon="cancel">
+                <span data-t="batchCancel">Cancel pending</span>
+              </button>
+              <button type="button" id="batch-zip" data-icon="download">
+                <span data-t="batchZip">Download ZIP</span>
+              </button>
             </div>
           </div>
           <div class="items" id="batch-list"></div>
@@ -479,8 +493,8 @@
             <h1 id="brands-title" data-t="brandManager">Brand Manager</h1>
             <p data-t="brandIntro">Save a transparent logo once and reuse it on future captures.</p>
           </div>
-          <button class="primary" id="new-brand" type="button">
-            <span aria-hidden="true">+</span><span data-t="newBrand">New brand</span>
+          <button class="primary" id="new-brand" type="button" data-icon="add">
+            <span data-t="newBrand">New brand</span>
           </button>
         </header>
         <div class="items" id="brand-list"></div>
@@ -530,7 +544,9 @@
             ><span data-t="defaultPreset">Default image preset</span
             ><select id="default-preset"></select
           ></label>
-          <button class="primary" type="submit" data-t="saveSettings">Save settings</button>
+          <button class="primary" type="submit" data-icon="save">
+            <span data-t="saveSettings">Save settings</span>
+          </button>
         </form>
       </section>
     </main>
@@ -543,7 +559,9 @@
     >
       <header>
         <strong id="color-picker-title"></strong>
-        <button id="color-picker-done" type="button" data-t="colorDone">Done</button>
+        <button id="color-picker-done" type="button" data-icon="check">
+          <span data-t="colorDone">Done</span>
+        </button>
       </header>
       <div class="color-entry">
         <input id="color-native" type="color" aria-labelledby="color-picker-title" />
@@ -595,9 +613,11 @@
         </div>
         <p id="brand-error" class="form-error" role="alert" hidden></p>
         <div class="dialog-actions">
-          <button id="cancel-brand" type="button" data-t="cancel">Cancel</button
-          ><button id="save-brand" type="submit" class="primary" data-t="saveBrand">
-            Save brand
+          <button id="cancel-brand" type="button" data-icon="cancel">
+            <span data-t="cancel">Cancel</span>
+          </button>
+          <button id="save-brand" type="submit" class="primary" data-icon="save">
+            <span data-t="saveBrand">Save brand</span>
           </button>
         </div>
       </form>
@@ -613,7 +633,9 @@
           ><input id="extra-logo-file" required type="file" accept="image/png,image/webp"
         /></label>
         <p id="logo-error" class="form-error" hidden role="alert"></p>
-        <button id="add-logo" type="submit" data-t="addLogo">Add logo</button>
+        <button id="add-logo" type="submit" data-icon="add">
+          <span data-t="addLogo">Add logo</span>
+        </button>
       </form>
     </dialog>
     <dialog id="preset-dialog" aria-labelledby="preset-title">
@@ -625,11 +647,17 @@
         /></label>
         <p id="preset-error" class="form-error" hidden role="alert"></p>
         <div class="dialog-actions">
-          <button id="delete-preset" type="button" class="danger" data-t="delete">Delete</button>
-          <button id="cancel-preset" type="button" data-t="cancel">Cancel</button>
-          <button id="update-preset" type="submit" data-t="updatePreset">Update</button>
-          <button id="create-preset" type="submit" class="primary" data-t="saveNewPreset">
-            Save new
+          <button id="delete-preset" type="button" class="danger" data-icon="delete">
+            <span data-t="delete">Delete</span>
+          </button>
+          <button id="cancel-preset" type="button" data-icon="cancel">
+            <span data-t="cancel">Cancel</span>
+          </button>
+          <button id="update-preset" type="submit" data-icon="save">
+            <span data-t="updatePreset">Update</span>
+          </button>
+          <button id="create-preset" type="submit" class="primary" data-icon="add">
+            <span data-t="saveNewPreset">Save new</span>
           </button>
         </div>
       </form>
@@ -639,8 +667,12 @@
         <h2 id="delete-title"></h2>
         <p id="delete-description"></p>
         <div class="dialog-actions">
-          <button value="cancel" data-t="cancel">Cancel</button
-          ><button class="danger" value="confirm" data-t="delete">Delete</button>
+          <button value="cancel" data-icon="cancel">
+            <span data-t="cancel">Cancel</span>
+          </button>
+          <button class="danger" value="confirm" data-icon="delete">
+            <span data-t="delete">Delete</span>
+          </button>
         </div>
       </form>
     </dialog>

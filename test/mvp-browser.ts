@@ -249,6 +249,15 @@ try {
   await page.setViewport({ width: 390, height: 844, isMobile: true });
   await page.click('[data-view=capture]');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.ok(
+    await page.$eval('#capture-download', (button) => {
+      const icon = button.querySelector('svg[aria-hidden="true"]');
+      return (
+        !!icon?.getBoundingClientRect().width && button.textContent?.trim() !== 'Capture & download'
+      );
+    }),
+    'the action icon stays visible after localization on mobile'
+  );
 
   server.kill();
   await server.exited;
