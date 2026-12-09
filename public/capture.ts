@@ -1,4 +1,5 @@
 import { copy } from './locale';
+import { createBackgroundEditor } from './background';
 import { createBatchView } from './batch';
 import type { CaptureStore } from '../src/capture/store';
 import type { Edit, Overlay, ReadmeOptions } from '../src/capture/schema';
@@ -122,6 +123,7 @@ function fillLogos(logoId?: string) {
 function localize() {
   document.documentElement.lang = settings.language;
   document.documentElement.dataset.appearance = settings.appearance;
+  backgroundEditor.localize();
   editorToggle.title = t('edit');
   editorToggle.setAttribute('aria-label', editorToggle.title);
   document.querySelectorAll<HTMLElement>('[data-t]').forEach((node) => {
@@ -205,6 +207,7 @@ function readEdit(): Edit {
     x: input('crop-x').valueAsNumber,
     y: input('crop-y').valueAsNumber,
     overlay: readOverlay('logo'),
+    ...backgroundEditor.read(),
   };
 }
 
@@ -218,6 +221,7 @@ function applyEdit(value: Edit) {
   input('crop-x').value = String(value.x);
   input('crop-y').value = String(value.y);
   applyOverlay('logo', value.overlay);
+  backgroundEditor.apply(value);
   schedulePreview();
 }
 
@@ -434,7 +438,10 @@ function entry(title: string, description: string) {
   return { row, details, actions };
 }
 
-function confirmDelete(kind: 'Brand' | 'Capture' | 'Logo' | 'Preset', run: () => Promise<void>) {
+function confirmDelete(
+  kind: 'Brand' | 'Capture' | 'Logo' | 'Preset' | 'Background',
+  run: () => Promise<void>
+) {
   el('delete-title').textContent = t('delete' + kind);
   el('delete-description').textContent = t('delete' + kind + 'Hint');
   deleteDialog.returnValue = '';
@@ -834,7 +841,7 @@ editor.addEventListener('input', (event) => {
       brands.find((brand) => brand.id === select('editor-brand').value)?.overlay ?? defaults
     );
   }
-  if (event.target !== select('format')) schedulePreview();
+  if (event.target !== select('format') || backgroundEditor.read().canvas) schedulePreview();
 });
 el('reset').addEventListener('click', () => {
   if (!current) return;
@@ -1017,6 +1024,14 @@ const batchView = createBatchView({
   open: openCapture,
   translate: t,
   error: (error) => notice(failure(error), true),
+});
+
+const backgroundEditor = createBackgroundEditor({
+  t,
+  request,
+  changed: schedulePreview,
+  error: (error) => notice(failure(error), true),
+  confirmRemoval: (run) => confirmDelete('Background', run),
 });
 
 async function start() {

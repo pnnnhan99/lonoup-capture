@@ -24,8 +24,12 @@
   --focus: light-dark(#007e42, #02ac3e);
   --shadow: 0 1px 3px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 18%));
 }
-:root[data-appearance='light'] { color-scheme: light; }
-:root[data-appearance='dark'] { color-scheme: dark; }
+:root[data-appearance='light'] {
+  color-scheme: light;
+}
+:root[data-appearance='dark'] {
+  color-scheme: dark;
+}
 
 * {
   box-sizing: border-box;
@@ -712,4 +716,45 @@ select:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
-::selection { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+::selection {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.composer > summary {
+  list-style-position: inside;
+}
+.composer-section {
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.composer-section legend {
+  padding-right: 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.composer-grid,
+.composer-assets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.composer-assets {
+  margin-top: 10px;
+}
+.composer-grid input[type='color'] {
+  padding: 4px;
+}
+@media (max-width: 650px) {
+  .composer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 651px) {
+  .editor:has(.inspector:not([hidden])) .preview {
+    position: sticky;
+    top: 12px;
+  }
+}

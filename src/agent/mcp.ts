@@ -5,6 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { CaptureError, modes, themes } from '../capture/input';
+import { composerInput } from '../capture/composer-schema';
 import { formats, positions, ratios } from '../capture/schema';
 
 const port = Number(process.env.CAPTURE_MCP_PORT ?? 3000);
@@ -186,6 +187,7 @@ server.registerTool(
     inputSchema: z
       .object({
         captureId: id,
+        ...composerInput,
         format: z.enum(formats).optional(),
         ratio: z.enum(ratios).optional(),
         ...selection,

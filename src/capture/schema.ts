@@ -1,4 +1,7 @@
 import { CaptureError } from './input';
+import { composerKeys, parseComposer } from './composer-schema';
+import { ratios, type Composer } from './composer-options';
+export { ratios } from './composer-options';
 
 export type Fields = Record<string, unknown>;
 export function fields(value: unknown, keys: readonly string[]): Fields {
@@ -69,7 +72,6 @@ export const defaultOverlay: Overlay = {
   padding: 0.04,
 };
 
-export const ratios = ['original', '1:1', '4:3', '4:5', '16:9', '9:16'] as const;
 export const formats = ['png', 'jpeg', 'webp'] as const;
 export const editKeys = [
   'ratio',
@@ -80,6 +82,7 @@ export const editKeys = [
   'brandId',
   'logoId',
   'format',
+  ...composerKeys,
 ] as const;
 
 export function optionalId(value: unknown): string | null {
@@ -88,7 +91,7 @@ export function optionalId(value: unknown): string | null {
   return value;
 }
 
-export function edit(value: unknown, defaults = defaultOverlay): Edit {
+export function edit(value: unknown, defaults = defaultOverlay, composerDefaults?: Composer): Edit {
   const input = fields(value, editKeys);
   const brandId = optionalId(input.brandId);
   const logoId = optionalId(input.logoId);
@@ -102,6 +105,7 @@ export function edit(value: unknown, defaults = defaultOverlay): Edit {
     y: number(input.y, 0, 1, 0.5),
     overlay: overlay(input.overlay, defaults),
     format: choice(input.format, formats, 'png'),
+    ...parseComposer(input, composerDefaults),
   };
 }
 
@@ -109,7 +113,7 @@ export function isId(value: string) {
   return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 }
 
-export type Edit = {
+export type Edit = Composer & {
   brandId: string | null;
   logoId?: string;
   ratio: (typeof ratios)[number];

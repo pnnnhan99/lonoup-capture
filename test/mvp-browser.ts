@@ -134,7 +134,7 @@ try {
   await page.click('[data-view=brands]');
   await page.click('#new-brand');
   await page.type('#brand-name', 'Acceptance Brand');
-  await (await page.$('input[type=file]'))!.uploadFile(logoFile);
+  await (await page.$('input#brand-file'))!.uploadFile(logoFile);
   await page.click('#save-brand');
   await page.waitForFunction(() =>
     document.querySelector('#brand-list')?.textContent?.includes('Acceptance Brand')
@@ -362,6 +362,39 @@ try {
   await page.select('#logo-position', 'top-left');
   await page.select('#format', 'png');
   await page.waitForSelector('#canvas[aria-busy=false]');
+  await click(page, '#background-editor > summary');
+  await page.select('#composer-style', 'storyVertical');
+  await page.waitForFunction(() => {
+    const image = document.querySelector<HTMLImageElement>('#preview-image');
+    return image?.naturalWidth && image.naturalWidth * 16 === image.naturalHeight * 9;
+  });
+  await page.select('#composer-style', 'socialDark');
+  await page.select('#composer-background-type', 'image');
+  const uploadedBackground = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/api/v1/backgrounds') && response.request().method() === 'POST'
+  );
+  await (await page.$('input#background-file'))!.uploadFile(logoFile);
+  const backgroundResponse = await uploadedBackground;
+  assert.equal(backgroundResponse.status(), 201, await backgroundResponse.text());
+  const backgroundAsset = (await backgroundResponse.json()) as { id: string };
+  await page.waitForFunction(
+    (id) => document.querySelector<HTMLSelectElement>('#background-asset')?.value === id,
+    {},
+    backgroundAsset.id
+  );
+  for (const [bytes, expected] of [
+    [new Uint8Array([1, 2, 3]), 422],
+    [new Uint8Array(8 * 1024 * 1024 + 1), 413],
+  ] as const) {
+    const form = new FormData();
+    form.set('name', 'Rejected background');
+    form.set('image', new File([bytes], 'invalid.png', { type: 'image/png' }));
+    const rejected = await fetch(base + '/api/v1/backgrounds', { method: 'POST', body: form });
+    assert.equal(rejected.status, expected);
+  }
+  await click(page, '#background-editor > summary');
+  await page.waitForSelector('#canvas[aria-busy=false]');
   await click(page, '#manage-preset');
   await page.waitForSelector('#preset-dialog[open]', { timeout: 7000 });
   await page.type('#preset-name', 'Release preset');
@@ -417,6 +450,8 @@ try {
   assert.equal(quickCapture.editor.brandId, dark.editor.brandId);
   assert.equal(quickCapture.editor.logoId, alternate);
   assert.equal(quickCapture.editor.ratio, '16:9');
+  assert.equal(quickCapture.editor.canvas?.ratio, '1:1');
+  assert.equal(quickCapture.editor.background?.imageAssetId, backgroundAsset.id);
   const quickFilename = downloadResponse
     .headers()
     ['content-disposition']?.match(/filename="([^"]+)"/)?.[1];
@@ -435,6 +470,21 @@ try {
     quickFilename && readdirSync(downloadDir).includes(quickFilename),
     'quick download reached the browser download directory'
   );
+
+  const composedPreview = await fetch(base + '/api/v1/captures/' + quickCapture.id + '/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(quickCapture.editor),
+  });
+  assert.equal(composedPreview.status, 200);
+  assert.deepEqual(
+    Buffer.from(await composedPreview.arrayBuffer()),
+    readFileSync(join(downloadDir, quickFilename!))
+  );
+  const usedBackground = await fetch(base + '/api/v1/backgrounds/' + backgroundAsset.id, {
+    method: 'DELETE',
+  });
+  assert.equal(usedBackground.status, 409);
 
   await browser
     .defaultBrowserContext()
@@ -521,6 +571,11 @@ try {
   assert.equal(batch.duplicates, 1);
   assert.equal(batch.items.filter((item) => item.state === 'invalid').length, 1);
   assert.equal(batch.items[0]?.capture?.editor.logoId, alternate);
+  for (const item of batch.items) {
+    if (!item.capture) continue;
+    assert.equal(item.capture.editor.canvas?.ratio, '1:1');
+    assert.equal(item.capture.editor.background?.imageAssetId, backgroundAsset.id);
+  }
   assert.match(batch.items[0]?.capture?.url ?? '', /Spoon-Knife$/);
   const retry = page.waitForResponse((response) => response.url().endsWith('/retry'));
   await click(page, '#batch-list [data-action=batchRetry]');
@@ -545,7 +600,9 @@ try {
   assert.equal(Object.keys(entries).length, 2);
   assert.ok(Object.keys(entries).some((name) => name.startsWith('octocat-spoon-knife-')));
   for (const image of Object.values(entries)) {
-    assert.equal((await sharp(image).metadata()).format, 'png');
+    const info = await sharp(image).metadata();
+    assert.equal(info.format, 'png');
+    assert.equal(info.width, info.height);
   }
   const single = page.waitForResponse((response) => response.url().endsWith('/export'));
   await click(page, '#batch-list [data-action=download]');
@@ -607,16 +664,27 @@ try {
     assert.equal(capture.editor.logoId, alternate);
     const exported = await agent.callTool({
       name: 'export_capture',
-      arguments: { captureId: capture.id, ratio: '1:1', format: 'webp', presetId },
+      arguments: {
+        captureId: capture.id,
+        ratio: '1:1',
+        format: 'webp',
+        presetId,
+        canvas: { ratio: '4:5' },
+        background: { blur: 6 },
+        card: { shadow: 0.2 },
+      },
     });
     assert.ok(!exported.isError, JSON.stringify(exported.content));
     exportPath = (exported.structuredContent as { path: string }).path;
     const info = await sharp(readFileSync(exportPath)).metadata();
     assert.equal(info.format, 'webp');
-    assert.equal(info.width, info.height);
+    assert.equal(info.width * 5, info.height * 4);
     assert.match(exportPath, /octocat-spoon-knife-.*[.]webp$/);
     const saved = await (await fetch(base + '/api/v1/captures/' + capture.id)).json();
     assert.equal(saved.editor.overlay.position, 'top-left');
+    assert.equal(saved.editor.background.imageAssetId, backgroundAsset.id);
+    assert.equal(saved.editor.background.blur, 6);
+    assert.equal(saved.editor.card.shadow, 0.2);
   } finally {
     await agent.close();
     if (exportPath) rmSync(exportPath, { force: true });

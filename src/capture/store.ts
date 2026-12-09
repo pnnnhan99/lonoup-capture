@@ -15,6 +15,8 @@ import { defaultOverlay, edit, isId, type Edit, type Overlay, type RatioOverlays
 const MAX_CAPTURES = 60;
 const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
 const MAX_BRANDS = 25;
+const MAX_BACKGROUNDS = 24;
+const MAX_BACKGROUND_STORAGE = 48 * 1024 * 1024;
 
 export const initialSettings = {
   language: 'en' as 'en' | 'vi',
@@ -30,6 +32,7 @@ type Settings = typeof initialSettings;
 type BrandRow = { id: string; name: string; logo: string; rules: string };
 type PresetRow = { id: string; name: string; config: string; overlays: string };
 type LogoRow = { id: string; name: string };
+type BackgroundRow = { id: string; name: string; width: number; height: number; bytes: number };
 type CaptureRow = {
   id: string;
   url: string;
@@ -46,10 +49,13 @@ type CaptureRow = {
 export class CaptureStore {
   private db: Database;
   private assets: string;
+  private backgroundAssets: string;
 
   constructor(directory: string) {
     const root = resolve(directory);
     this.assets = join(root, 'assets');
+    this.backgroundAssets = join(root, 'backgrounds');
+    mkdirSync(this.backgroundAssets, { recursive: true, mode: 0o700 });
     mkdirSync(this.assets, { recursive: true, mode: 0o700 });
     this.db = new Database(join(root, 'capture.sqlite'), { create: true, strict: true });
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON;');
@@ -58,7 +64,7 @@ export class CaptureStore {
         const { user_version } = this.db
           .query<{ user_version: number }, []>('PRAGMA user_version')
           .get()!;
-        if (user_version > 2) {
+        if (user_version > 3) {
           throw new Error('This data directory requires a newer version of LonoUp Capture');
         }
         this.db.exec(
@@ -69,11 +75,23 @@ export class CaptureStore {
             'CREATE TABLE IF NOT EXISTS presets (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, config TEXT NOT NULL, overlays TEXT NOT NULL);' +
             'CREATE TABLE IF NOT EXISTS brand_logos (id TEXT PRIMARY KEY, brand TEXT NOT NULL REFERENCES brands(id) ON DELETE CASCADE, name TEXT NOT NULL);' +
             'CREATE INDEX IF NOT EXISTS brand_logo_owner ON brand_logos(brand);' +
-            'PRAGMA user_version=2;'
+            'CREATE TABLE IF NOT EXISTS backgrounds (id TEXT PRIMARY KEY, name TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, bytes INTEGER NOT NULL);' +
+            'PRAGMA user_version=3;'
         );
       })
       .immediate();
     this.collect();
+    this.db
+      .transaction(() => {
+        const ids = new Set(this.backgrounds().map(({ id }) => id));
+        for (const file of readdirSync(this.backgroundAssets)) {
+          const match = /^([0-9a-f-]+)[.](tmp|webp)$/.exec(file);
+          if (match && isId(match[1]!) && (match[2] === 'tmp' || !ids.has(match[1]!))) {
+            unlinkSync(join(this.backgroundAssets, file));
+          }
+        }
+      })
+      .immediate();
   }
 
   close() {
@@ -210,7 +228,87 @@ export class CaptureStore {
     this.collect();
   }
 
+  backgrounds() {
+    return this.db.query<BackgroundRow, []>('SELECT * FROM backgrounds ORDER BY rowid DESC').all();
+  }
+
+  background(id: string) {
+    if (!isId(id)) throw new CaptureError('background_missing', 404);
+    const asset = this.db
+      .query<BackgroundRow, [string]>('SELECT * FROM backgrounds WHERE id=?')
+      .get(id);
+    if (!asset) throw new CaptureError('background_missing', 404);
+    return asset;
+  }
+
+  backgroundImage(id: string) {
+    this.background(id);
+    return readFileSync(join(this.backgroundAssets, id + '.webp'));
+  }
+
+  addBackground(name: string, input: { bytes: Buffer; width: number; height: number }) {
+    const id = randomUUID();
+    this.db
+      .transaction(() => {
+        const limits = this.db
+          .query<
+            { count: number; total: number },
+            []
+          >('SELECT COUNT(*) AS count, COALESCE(SUM(bytes),0) AS total FROM backgrounds')
+          .get()!;
+        if (
+          limits.count >= MAX_BACKGROUNDS ||
+          limits.total + input.bytes.length > MAX_BACKGROUND_STORAGE
+        ) {
+          throw new CaptureError('background_limit', 422);
+        }
+        const temporary = join(this.backgroundAssets, id + '.tmp');
+        writeFileSync(temporary, input.bytes, { flag: 'wx', mode: 0o600, flush: true });
+        renameSync(temporary, join(this.backgroundAssets, id + '.webp'));
+        this.db.run('INSERT INTO backgrounds VALUES (?, ?, ?, ?, ?)', [
+          id,
+          name,
+          input.width,
+          input.height,
+          input.bytes.length,
+        ]);
+      })
+      .immediate();
+    return this.background(id);
+  }
+
+  deleteBackground(id: string) {
+    this.db
+      .transaction(() => {
+        this.background(id);
+        const inUse = this.db
+          .query(
+            "SELECT 1 FROM (SELECT editor AS config FROM captures UNION ALL SELECT config FROM presets UNION ALL SELECT json_extract(data,'$.defaultEdit') AS config FROM settings) WHERE json_extract(config,'$.background.imageAssetId')=? LIMIT 1"
+          )
+          .get(id);
+        if (inUse) throw new CaptureError('background_in_use', 409);
+        this.db.run('DELETE FROM backgrounds WHERE id=?', [id]);
+      })
+      .immediate();
+    unlinkSync(join(this.backgroundAssets, id + '.webp'));
+  }
+
   availableEdit(editor: Edit): Edit {
+    const asset = editor.background?.imageAssetId;
+    if (
+      editor.background &&
+      asset &&
+      !this.db.query('SELECT 1 FROM backgrounds WHERE id=?').get(asset)
+    ) {
+      editor = {
+        ...editor,
+        background: {
+          ...editor.background,
+          imageAssetId: null,
+          type: editor.background.type === 'image' ? 'solid' : editor.background.type,
+        },
+      };
+    }
     if (!editor.brandId || !this.db.query('SELECT 1 FROM brands WHERE id=?').get(editor.brandId)) {
       return { ...editor, brandId: null, logoId: undefined };
     }
