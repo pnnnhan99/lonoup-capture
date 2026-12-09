@@ -1,6 +1,6 @@
-# LonoUp Capture
-
 <img src="public/lonoup-capture-light.png" alt="LonoUp Capture" width="360">
+
+# LonoUp Capture
 
 LonoUp Capture turns a public GitHub README or webpage into a branded image. It runs on your computer and stores originals, logos, presets, and settings locally.
 
