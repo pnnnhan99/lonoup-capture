@@ -1,5 +1,6 @@
 import type { BatchRecord } from '../src/capture/batch';
 import type { CaptureStore } from '../src/capture/store';
+import { actionIcon, type ActionIcon } from './action-icons';
 
 type Capture = ReturnType<CaptureStore['capture']>;
 type Dependencies = {
@@ -40,12 +41,12 @@ export function createBatchView({
   let busy = false;
   let zipping = false;
 
-  function action(label: string, run: () => void | Promise<void>, index: number) {
+  function action(label: string, icon: ActionIcon, run: () => void | Promise<void>, index: number) {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.action = label;
     button.dataset.index = String(index);
-    button.textContent = t(label);
+    button.append(actionIcon(icon), t(label));
     button.addEventListener('click', () => {
       if (button.disabled) return;
       button.disabled = true;
@@ -101,12 +102,17 @@ export function createBatchView({
         if (item.capture) {
           const capture = item.capture;
           actions.append(
-            action('preview', () => open(capture), index),
-            action('download', () => exportImage(capture), index)
+            action('preview', 'preview', () => open(capture), index),
+            action('download', 'download', () => exportImage(capture), index)
           );
         } else if (item.state === 'failed') {
           actions.append(
-            action('batchRetry', () => update('batches/' + id + '/retry', { index }), index)
+            action(
+              'batchRetry',
+              'refresh',
+              () => update('batches/' + id + '/retry', { index }),
+              index
+            )
           );
         }
         row.append(identity, actions);

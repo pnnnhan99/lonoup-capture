@@ -1,3 +1,4 @@
+import { actionIcon, mountActionIcons, type ActionIcon } from './action-icons';
 import { createEditorTabs, mountRatios, type EditorTool } from './editor-controls';
 import { createColorPicker } from './color-picker';
 import { copy } from './locale';
@@ -463,13 +464,10 @@ async function capturePage(download = false, options = readOptions()) {
   }
 }
 
-function action(label: string, icon: string, run: () => void | Promise<void>) {
+function action(label: string, icon: ActionIcon, run: () => void | Promise<void>) {
   const button = document.createElement('button');
   button.type = 'button';
-  const symbol = document.createElement('span');
-  symbol.setAttribute('aria-hidden', 'true');
-  symbol.textContent = icon;
-  button.append(symbol, t(label));
+  button.append(actionIcon(icon), t(label));
   button.addEventListener('click', () => {
     void Promise.resolve(run()).catch((error) => notice(failure(error), true));
   });
@@ -529,10 +527,10 @@ function renderBrands() {
     logo.src = brand.logoUrl;
     frame.append(logo);
     row.prepend(frame);
-    actions.append(action('editBrand', '✎', () => openBrand(brand)));
+    actions.append(action('editBrand', 'edit', () => openBrand(brand)));
     if (!isDefault) {
       actions.append(
-        action('useDefault', '✓', async () => {
+        action('useDefault', 'check', async () => {
           settings = await json<Settings>('settings', 'PATCH', { defaultBrandId: brand.id });
           renderBrands();
           notice('saved');
@@ -540,7 +538,7 @@ function renderBrands() {
       );
     }
     actions.append(
-      action('delete', '×', () =>
+      action('delete', 'delete', () =>
         confirmDelete('Brand', async () => {
           await request('brands/' + brand.id, 'DELETE');
           await refreshBrands();
@@ -621,8 +619,8 @@ function renderHistory() {
     observeHistory.observe(thumbnail);
     details.title = item.url;
     actions.append(
-      action('open', '↗', () => openCapture(item)),
-      action('delete', '×', () =>
+      action('open', 'open', () => openCapture(item)),
+      action('delete', 'delete', () =>
         confirmDelete('Capture', async () => {
           await request('captures/' + item.id, 'DELETE');
           history = history.filter((record) => record.id !== item.id);
@@ -693,7 +691,7 @@ function renderLogoLibrary() {
     image.src = '/api/v1/brands/' + brandId + '/logos/' + logo.id;
     const title = document.createElement('span');
     title.textContent = logo.name;
-    const remove = action('delete', '×', () =>
+    const remove = action('delete', 'delete', () =>
       confirmDelete('Logo', async () => {
         await request('brands/' + brandId + '/logos/' + logo.id, 'DELETE');
         await refreshBrands();
@@ -1133,5 +1131,6 @@ async function start() {
   localize();
   syncActions();
 }
+mountActionIcons();
 syncActions();
 void start();
