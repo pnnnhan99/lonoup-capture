@@ -89,14 +89,42 @@ function sheet(dimensions: Size) {
   return sharp({ create: { ...dimensions, channels: 4, background: transparent } });
 }
 
+function browserBar({ width, height }: Size, card: Card) {
+  return card.enabled && card.style === 'browser'
+    ? Math.min(Math.round(width * 0.046), Math.floor(height / 4), 64)
+    : 0;
+}
+
+function browserHeader(rect: Rect) {
+  const { left, top, width, height } = rect;
+  const dots = ['#e65a55', '#edb641', '#50ae60'].map(
+    (color, index) =>
+      '<circle cx="' +
+      (left + height * (0.52 + index * 0.4)) +
+      '" cy="' +
+      (top + height / 2) +
+      '" r="' +
+      height * 0.14 +
+      '" fill="' +
+      color +
+      '"/>'
+  );
+  return (
+    shape(rect, 0, 'fill="#f2f4f3"') +
+    dots.join('') +
+    shape(rectangle(width, 1, left, top + height - 1), 0, 'fill="#d1d8d4"')
+  );
+}
+
 function canvasGeometry(crop: Size, config: NonNullable<Composer['canvas']>, card: Card) {
+  const framedHeight = crop.height + browserBar(crop, card);
   const [w, h] =
-    config.ratio === 'original' ? [crop.width, crop.height] : config.ratio.split(':').map(Number);
+    config.ratio === 'original' ? [crop.width, framedHeight] : config.ratio.split(':').map(Number);
   const ratio = w! / h!;
   const border = card.enabled ? Math.round(card.border.width) : 0;
   const inset = card.enabled ? card.padding : 0;
   const pad = 1 - 2 * (config.padding + inset - 2 * config.padding * inset);
-  const width = Math.max(crop.width + 2 * border, (crop.height + 2 * border) * ratio) / pad;
+  const width = Math.max(crop.width + 2 * border, (framedHeight + 2 * border) * ratio) / pad;
   const height = width / ratio;
   const scale = Math.min(1, MAX_EDGE / Math.max(width, height));
   if (config.ratio !== 'original') {
@@ -186,13 +214,20 @@ function frameGeometry(canvas: Size, crop: Size, padding: number, card: Card) {
     : 0;
   const margin = inner + border;
   const room = { width: availableW - 2 * margin, height: availableH - 2 * margin };
-  const scale = Math.min(1, room.width / crop.width, room.height / crop.height);
   const contain = card.fit === 'contain';
+  const naturalBar = browserBar(crop, card);
+  const scale = Math.min(1, room.width / crop.width, room.height / (crop.height + naturalBar));
+  const bar = contain
+    ? Math.min(Math.floor(naturalBar * scale), room.height - 1)
+    : browserBar(room, card);
   const content = contain
-    ? { width: size(crop.width * scale), height: size(crop.height * scale) }
-    : room;
+    ? {
+        width: size(crop.width * scale),
+        height: Math.min(room.height - bar, size(crop.height * scale)),
+      }
+    : { ...room, height: room.height - bar };
   const width = content.width + 2 * margin;
-  const height = content.height + 2 * margin;
+  const height = content.height + bar + 2 * margin;
   const along = (space: number, fraction: number, offset: number) => {
     const aligned = inset + (space - 2 * inset) * fraction;
     return clamp(Math.round(aligned + offset * shorter(canvas)), 0, space);
@@ -205,7 +240,7 @@ function frameGeometry(canvas: Size, crop: Size, padding: number, card: Card) {
     along(canvas.width - width, x, card.offsetX),
     along(canvas.height - height, y, card.offsetY)
   );
-  return { rect, content, margin, border, radius: Math.round(shorter(rect) * card.radius) };
+  return { rect, content, margin, border, bar, radius: Math.round(shorter(rect) * card.radius) };
 }
 
 export async function composeFrame(original: Buffer, crop: Rect, config: Composer, asset?: Buffer) {
@@ -287,7 +322,12 @@ export async function composeFrame(original: Buffer, crop: Rect, config: Compose
     );
   }
 
-  const { rect, content, margin, border, radius } = frameGeometry(dims, crop, canvas.padding, card);
+  const { rect, content, margin, border, bar, radius } = frameGeometry(
+    dims,
+    crop,
+    canvas.padding,
+    card
+  );
   const foreground = await placeImage(cropped, crop, content, card.fit, 1, 0.5, 0.5);
   if (card.enabled) {
     if (card.shadow > 0) {
@@ -310,8 +350,20 @@ export async function composeFrame(original: Buffer, crop: Rect, config: Compose
     const local = rectangle(rect.width, rect.height);
     const cardLayers: OverlayOptions[] = [
       { input: document(rect, shape(local, radius, 'fill="' + card.color + '"')) },
-      { ...foreground, left: margin + (foreground.left ?? 0), top: margin + (foreground.top ?? 0) },
+      {
+        ...foreground,
+        left: margin + (foreground.left ?? 0),
+        top: margin + bar + (foreground.top ?? 0),
+      },
     ];
+    if (bar) {
+      cardLayers.push({
+        input: document(
+          rect,
+          browserHeader(rectangle(rect.width - 2 * border, bar, border, border))
+        ),
+      });
+    }
     if (border) {
       const borderBox = rectangle(
         rect.width - border,

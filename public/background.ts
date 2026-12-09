@@ -3,6 +3,7 @@ import type { createColorPicker } from './color-picker';
 import {
   alignments,
   backgroundTypes,
+  cardStyles,
   defaultBackground,
   defaultCanvas,
   defaultCard,
@@ -52,6 +53,7 @@ const backgroundFields: Field[] = [
 ];
 const cardFields: Field[] = [
   ['enabled', 'cardEnabled', 'checkbox'],
+  ['style', 'cardStyle', cardStyles, 'card'],
   ['color', 'cardColor', 'color', 'card', true],
   ['radius', 'cardRadius', [0, 0.35, 0.005], 'card'],
   ['shadow', 'cardShadow', [0, 1, 0.05], 'card'],
@@ -66,6 +68,18 @@ const cardFields: Field[] = [
 ];
 
 const styles = [
+  [
+    'browserShowcase',
+    { ratio: 'original', padding: 0.07 },
+    { type: 'gradient', gradient: { from: '#45d574', to: '#087746', angle: 135 } },
+    {
+      style: 'browser',
+      padding: 0.02,
+      radius: 0.015,
+      shadow: 0.7,
+      border: { width: 1, color: '#d1d8d4' },
+    },
+  ],
   [
     'socialDark',
     { ratio: '1:1', padding: 0.1 },
@@ -317,7 +331,7 @@ export function createBackgroundEditor({
     selectStyle('');
     const canvas = value.canvas ?? defaultCanvas;
     const { gradient, imageAssetId, ...background } = value.background ?? defaultBackground;
-    const { border, ...card } = value.card ?? { ...defaultCard, enabled: false };
+    const { border, ...card } = { ...defaultCard, enabled: false, ...value.card };
     const groups = {
       canvas,
       background: {

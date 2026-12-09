@@ -75,6 +75,36 @@ test('card offsets can use the canvas padding when the card fills the inner area
   expect((await pixel(bottomRight, x, 0))[3]).toBe(0);
 });
 
+test('browser frame renders its title bar without clipping the screenshot', async () => {
+  const source = await sharp(screenshot).resize(640, 400).png().toBuffer();
+  const config = edit({
+    canvas: { padding: 0, ratio: 'original' },
+    card: { style: 'browser', radius: 0.025, padding: 0, shadow: 0, fit: 'contain' },
+  });
+  const preview = await renderImage(source, null, config, true);
+  const { width, height } = await sharp(preview).metadata();
+  expect(width).toBe(640);
+  expect(height).toBeGreaterThan(400);
+  const bar = height - 400;
+  expect(await pixel(preview, 320, 5)).toEqual([242, 244, 243, 255]);
+  expect(await pixel(preview, Math.floor(bar * 0.52), Math.floor(bar / 2))).toEqual([
+    230, 90, 85, 255,
+  ]);
+  expect(await pixel(preview, 320, bar - 1)).toEqual([209, 216, 212, 255]);
+  expect(await pixel(preview, 320, bar)).toEqual([32, 48, 96, 255]);
+  expect(await pixel(preview, 320, height - 1)).toEqual([32, 48, 96, 255]);
+  expect(await renderImage(source, null, config, false)).toEqual(preview);
+
+  const plain = await renderImage(
+    source,
+    null,
+    edit({ canvas: { padding: 0 }, card: { enabled: false, style: 'browser' } }),
+    false
+  );
+  expect((await sharp(plain).metadata()).height).toBe(400);
+  expect(composerInput.card.safeParse({ style: 'unknown' }).success).toBe(false);
+});
+
 test('rounded frame, border, padding, shadow and JPEG/WebP transparency', async () => {
   const config = edit({
     canvas: { padding: 0.18 },

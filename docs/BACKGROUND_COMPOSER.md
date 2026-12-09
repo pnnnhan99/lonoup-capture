@@ -9,6 +9,8 @@ Open a capture and use the pencil beside **Preview**. The editor keeps your chan
 
 The original image and capture process remain separate from the composition. The renderer draws the output canvas, background, optional card and its shadow, foreground screenshot, then the logo. The original crop ratio controls which screenshot pixels are retained. The canvas ratio controls the finished image dimensions. The default Contain fit preserves screenshot proportions and avoids foreground enlargement. Cover and Stretch fill the available card area.
 
+For a green README showcase, apply **Browser Showcase** in **Background** and use **Download image**. The exported image includes the gradient, rounded browser frame, three window dots, and shadow. The preset follows the captured content's proportions. Select **4:5** under **Export canvas** for a portrait output. Enable **Include README header** before capturing if you want the original GitHub tabs to appear inside the frame.
+
 ## REST edit shape
 
 The existing capture edit, preview, export and preset endpoints accept these optional objects. Without any of the three objects, the legacy renderer is used. An export with `fromSaved: true` or a `presetId` merges the supplied properties into the resolved editor. Set an object to `null` to clear it. Preview and PNG export have identical bytes for the same edit. Composed JPEG previews and exports use a white matte. PNG and WebP preserve transparent areas.
@@ -27,6 +29,7 @@ The existing capture edit, preview, export and preset endpoints accept these opt
 | `background.brightness` | 0.25–2 |
 | `background.scale`, `background.x`, `background.y` | Scale 0.5–2 and normalized position 0–1. Blurred Capture scales at least to cover the canvas. |
 | `card.enabled`, `card.color` | Boolean and six-digit hex color |
+| `card.style` | `plain` (default), `browser` (adds a browser title bar) |
 | `card.radius`, `card.shadow` | Corner radius 0–0.35 of the shorter card edge and shadow strength 0–1 |
 | `card.border` | `width` 0–32 px and a six-digit hex `color` |
 | `card.padding` | 0–0.25 of the shorter canvas edge |
