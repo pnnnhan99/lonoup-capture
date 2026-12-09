@@ -20,13 +20,25 @@ export async function resolvePublic(host: string): Promise<string[]> {
   return addresses;
 }
 
+export function pinPublicAddresses(resolve = resolvePublic) {
+  const dns = new Map<string, Promise<string[]>>();
+  return (host: string) => {
+    let resolution = dns.get(host);
+    if (!resolution) {
+      resolution = resolve(host);
+      dns.set(host, resolution);
+    }
+    return resolution;
+  };
+}
+
 export async function controlNetwork(page: Page, lifetime: AbortSignal) {
   let bytes = 0;
   let requests = 0;
   let pending = 0;
   let navigationError: CaptureError | undefined;
   let navigationStatus = 0;
-  const dns = new Map<string, Promise<string[]>>();
+  const pinnedAddress = pinPublicAddresses();
 
   const handle = async (request: HTTPRequest) => {
     const isMain = request.isNavigationRequest() && request.frame() === page.mainFrame();
@@ -52,12 +64,7 @@ export async function controlNetwork(page: Page, lifetime: AbortSignal) {
       const url = targetUrl(request.url());
       const host = url.hostname.replace(/^\[|\]$/g, '');
       const timeout = AbortSignal.any([lifetime, AbortSignal.timeout(isMain ? 18000 : 5000)]);
-      let resolution = dns.get(host);
-      if (!resolution) {
-        resolution = resolvePublic(host);
-        dns.set(host, resolution);
-      }
-      const addresses = await resolution;
+      const addresses = await pinnedAddress(host);
       timeout.throwIfAborted();
 
       // Connect to the validated numeric address. Keep the origin hostname for HTTP and TLS.
