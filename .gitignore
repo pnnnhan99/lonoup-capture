@@ -64,6 +64,8 @@ api-*.webp
 *.png
 *.jpg
 *.jpeg
+!/public/lonoup-capture-light.png
+!/public/favicon-capture.png
 screenshots/
 example-*.webp
 github-*.png
