@@ -16,7 +16,6 @@ type CaptureOptions = {
   mode: string;
   theme: string;
   readme: ReadmeOptions;
-  edit?: Edit;
 };
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -42,7 +41,7 @@ let settings: Settings = {
 let brands: Brand[] = [];
 let presets: Preset[] = [];
 let activePreset: Preset | undefined;
-let lastCapture: CaptureOptions | undefined;
+let lastCapture: { id: string; options: CaptureOptions; edit: Edit } | undefined;
 let overlayPoint: Pick<Overlay, 'x' | 'y'> = {};
 let initialized = false;
 let capturePending = false;
@@ -294,6 +293,7 @@ function syncEditStatus(state = readEdit()) {
 function markSaved(config: Edit) {
   savedEdit = JSON.stringify(config);
   current!.editor = config;
+  if (lastCapture?.id === current!.id) lastCapture.edit = config;
   syncEditStatus();
 }
 
@@ -425,27 +425,34 @@ async function showPreview(blob: Blob, version: number) {
   el('dimensions').textContent = preview.naturalWidth + ' × ' + preview.naturalHeight + ' px';
 }
 
-async function capturePage(download = false, options = readOptions()) {
+async function capturePage(download = false, options = readOptions(), edit?: Edit) {
   if (!initialized || capturePending || outputPending) return;
+  const preset = edit
+    ? current?.id === lastCapture?.id
+      ? activePreset
+      : undefined
+    : presets.find((item) => item.id === settings.defaultPresetId);
   capturePending = true;
   syncActions();
   el('fallback').hidden = true;
   notice('capturing');
   try {
-    const capture = await json<Capture>('captures', 'POST', options);
+    const capture = await json<Capture>('captures', 'POST', { ...options, edit });
     rememberOptions(options);
-    lastCapture = { ...options, edit: capture.editor };
-    const preset = presets.find((item) => item.id === settings.defaultPresetId);
+    lastCapture = { id: capture.id, options, edit: capture.editor };
     if (download) {
       const reuseExport = capture.editor.format === 'png';
       setCapture(capture, preset, !reuseExport);
+      const version = previewVersion;
       const exported = await exportImage(capture.id, capture.editor).catch((error: unknown) => {
-        if (reuseExport) schedulePreview();
+        if (reuseExport && version === previewVersion) {
+          previewKey = '';
+          schedulePreview();
+        }
         throw error;
       });
       triggerDownload(exported.blob, exported.filename);
-      if (reuseExport) {
-        const version = previewVersion;
+      if (reuseExport && version === previewVersion) {
         await showPreview(exported.blob, version);
         if (version === previewVersion) previewStatus();
       }
@@ -857,12 +864,20 @@ document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => 
 });
 el('capture-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  void capturePage((event as SubmitEvent).submitter?.id === 'capture-download');
+  const download = (event as SubmitEvent).submitter?.id === 'capture-download';
+  const options = readOptions();
+  const keepEdit =
+    download &&
+    lastCapture &&
+    current?.id === lastCapture.id &&
+    JSON.stringify(options) === JSON.stringify(lastCapture.options);
+  void capturePage(download, options, keepEdit ? readEdit() : undefined);
 });
 el('capture-again').addEventListener('click', () => {
   if (!lastCapture) return;
-  restoreOptions(lastCapture);
-  void capturePage(false, lastCapture);
+  const { id, options, edit } = lastCapture;
+  restoreOptions(options);
+  void capturePage(false, options, current?.id === id ? readEdit() : edit);
 });
 el('paste-url').addEventListener('click', async () => {
   try {
