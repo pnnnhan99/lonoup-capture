@@ -105,3 +105,9 @@ Run the optional gateway with `bun run start:remote-mcp` after configuring an OA
 ## Upstream attribution
 
 LonoUp Capture is based on [jinzhongjia/screenshot](https://github.com/jinzhongjia/screenshot), release 0.0.5. The package name, upstream library exports, examples, and [Chinese documentation](README.zh-CN.md) retain that attribution. Upstream package metadata declares MIT. The full upstream copyright and permission notice remains unverified. See the dated source and archive checks before redistributing. [License history evidence](docs/MVP_ACCEPTANCE.md#upstream-license-evidence)
+
+## Davish staging checks
+
+On an authorized staging host, open the configured loopback endpoint through SSH and check GET /health. Capture a known public page and export the image. If health succeeds but export fails, inspect Chromium logs, free disk space and data volume permissions. If local export succeeds, check the protected ingress or remote MCP gateway for the failing client. Keep the Chromium sandbox enabled.
+
+[Shared LonoUp operator guide and review history](https://github.com/pnnnhan99/lonoup-infrastructure/pull/3/files)
