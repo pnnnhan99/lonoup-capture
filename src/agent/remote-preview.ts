@@ -32,7 +32,16 @@ app.ontoolresult = (result) => {
   const downloadUrl = imageLink(result._meta?.downloadUrl, true);
   preview.hidden = true;
   image.removeAttribute('src');
-  if (!output || result.isError || !viewUrl || !downloadUrl) {
+  const embedded =
+    result._meta?.inlineDownload === true &&
+    result.content?.find(
+      (block) =>
+        block.type === 'image' &&
+        ['image/png', 'image/jpeg'].includes(block.mimeType) &&
+        block.data.length <= 4194304 &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(block.data)
+    );
+  if (!output || result.isError || (!embedded && (!viewUrl || !downloadUrl))) {
     status.textContent = 'Image unavailable.';
     return;
   }
@@ -43,6 +52,17 @@ app.ontoolresult = (result) => {
     String(output.height) +
     ' · ' +
     String(output.format).toUpperCase();
+  if (embedded && embedded.type === 'image') {
+    const data = 'data:' + embedded.mimeType + ';base64,' + embedded.data;
+    download.href = data;
+    download.download = embedded.mimeType === 'image/png' ? 'lonoup.png' : 'lonoup.jpg';
+    download.removeAttribute('target');
+    image.src = data;
+    status.textContent = '';
+    preview.hidden = false;
+    return;
+  }
+  if (!downloadUrl || !viewUrl) return;
   download.href = downloadUrl;
   status.textContent = 'Loading image…';
   image.onload = () => {
@@ -67,6 +87,7 @@ app.ontoolresult = (result) => {
   preview.hidden = false;
 };
 download.addEventListener('click', (event) => {
+  if (download.hasAttribute('download')) return;
   if (!app.getHostCapabilities()?.openLinks) return;
   event.preventDefault();
   void app.openLink({ url: download.href }).catch(() => {

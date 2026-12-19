@@ -1,3 +1,4 @@
+import { previewHtml } from '../src/agent/remote-widget';
 import { resolve } from 'node:path';
 import { mkdir, readdir, copyFile, writeFile, readFile } from 'node:fs/promises';
 const out = 'build/worker-ui';
@@ -43,3 +44,6 @@ await writeFile(
   out + '/_headers',
   "/*\n  Cache-Control: no-cache\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'\n"
 );
+
+// Bundled as a Worker text module, outside the public asset directory.
+await writeFile('build/mcp-preview.txt', await previewHtml());

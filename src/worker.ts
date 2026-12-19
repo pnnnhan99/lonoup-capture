@@ -5,13 +5,13 @@ import { CaptureError, modes, themes, repositoryUrl, targetUrl } from './capture
 import { fields, choice, number, formats, readmeOptions } from './capture/schema';
 import { renderSession } from './worker-session';
 
-interface Env {
+export interface Env {
   BROWSER: BrowserRun;
   CAPTURE_LIMIT: RateLimit;
   ACCESS_ISSUER?: string;
   ACCESS_AUD?: string;
 }
-const origin = 'https://screenshot-worker.pnnn240299.workers.dev';
+export const origin = 'https://screenshot-worker.pnnn240299.workers.dev';
 const MAX_JSON_BODY_BYTES = 65536;
 const privateHeaders = {
   'Cache-Control': 'private, no-store',
@@ -24,7 +24,11 @@ const json = (data: unknown, status = 200, retry = 0) =>
   });
 let jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
 let issuer = '';
-async function authorize(request: Request, env: Env, keys?: Parameters<typeof jwtVerify>[1]) {
+export async function authorize(
+  request: Request,
+  env: Env,
+  keys?: Parameters<typeof jwtVerify>[1]
+) {
   const token = request.headers.get('Cf-Access-Jwt-Assertion');
   const iss = env.ACCESS_ISSUER;
   if (
@@ -41,7 +45,7 @@ async function authorize(request: Request, env: Env, keys?: Parameters<typeof jw
     issuer = iss;
   }
   try {
-    await jwtVerify(token, keys ?? jwks, {
+    return await jwtVerify(token, keys ?? jwks, {
       issuer: iss,
       audience: env.ACCESS_AUD,
       algorithms: ['RS256'],
@@ -150,6 +154,9 @@ export function normalize(body: unknown, ui: boolean) {
   };
 }
 
+export async function permitCapture(env: Env) {
+  return (await env.CAPTURE_LIMIT.limit({ key: 'owner' })).success;
+}
 export default { fetch: (request: Request, env: Env) => handle(request, env, renderSession) };
 export async function handle(
   request: Request,
@@ -182,7 +189,7 @@ export async function handle(
     }
     await authorize(request, env, keys);
     const options = normalize(await readJson(request), ui);
-    if (!(await env.CAPTURE_LIMIT.limit({ key: 'owner' })).success) {
+    if (!(await permitCapture(env))) {
       return json({ error: 'cloud_wait' }, 429, 60);
     }
     const { bytes, title, width, height } = await render(env.BROWSER, options, request.signal);
@@ -227,9 +234,9 @@ export async function handle(
     );
   }
 }
-async function readJson(request: Request): Promise<unknown> {
+export async function boundedBody(request: Request, limit = MAX_JSON_BODY_BYTES) {
   const contentLength = Number(request.headers.get('content-length') ?? '0');
-  if (contentLength > MAX_JSON_BODY_BYTES) {
+  if (contentLength > limit) {
     throw new CaptureError('invalid_fields', 413);
   }
 
@@ -246,7 +253,7 @@ async function readJson(request: Request): Promise<unknown> {
     if (done) break;
 
     received += value.byteLength;
-    if (received > MAX_JSON_BODY_BYTES) {
+    if (received > limit) {
       await reader.cancel();
       throw new CaptureError('invalid_fields', 413);
     }
@@ -261,6 +268,10 @@ async function readJson(request: Request): Promise<unknown> {
     offset += chunk.byteLength;
   }
 
+  return bytes;
+}
+async function readJson(request: Request) {
+  const bytes = await boundedBody(request);
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
