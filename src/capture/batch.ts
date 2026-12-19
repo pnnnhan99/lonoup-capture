@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { CaptureError, repositoryUrl, targetUrl, type Mode, type Theme } from './input';
 import type { Edit, ReadmeOptions } from './schema';
 import type { CaptureStore } from './store';
@@ -21,13 +20,17 @@ export type BatchRecord = {
   active: boolean;
 };
 
-type Options = { mode: Mode; theme: Theme; readme: ReadmeOptions; edit: Edit };
+export type Options = { mode: Mode; theme: Theme; readme: ReadmeOptions; edit: Edit };
 
 export class BatchQueue {
   private current?: { record: BatchRecord; options: Options };
   private work?: Promise<void>;
 
-  constructor(private readonly capture: (url: string, options: Options) => Promise<Capture>) {}
+  constructor(
+    private readonly capture: (url: string, options: Options) => Promise<Capture>,
+    private readonly checkpoint?: () => Promise<void>,
+    private readonly pace?: () => Promise<void>
+  ) {}
 
   get(id?: string) {
     const record = this.current?.record ?? null;
@@ -64,7 +67,7 @@ export class BatchQueue {
         items.push({ url: value, state: 'invalid', error: error.code });
       }
     }
-    const record: BatchRecord = { id: randomUUID(), items, duplicates, active: false };
+    const record: BatchRecord = { id: crypto.randomUUID(), items, duplicates, active: false };
     this.current = { record, options };
     this.run();
     return record;
@@ -96,6 +99,19 @@ export class BatchQueue {
     return record;
   }
 
+  snapshot() {
+    return this.current;
+  }
+  restore(snapshot: NonNullable<BatchQueue['current']>) {
+    this.current = snapshot;
+    snapshot.record.active = false;
+    for (const item of snapshot.record.items) {
+      if (item.state === 'pending' || item.state === 'running') {
+        item.state = 'failed';
+        item.error = 'batch_interrupted';
+      }
+    }
+  }
   private run() {
     const current = this.current;
     if (!current || this.work || !current.record.items.some((item) => item.state === 'pending')) {
@@ -111,6 +127,13 @@ export class BatchQueue {
   private async drain({ record, options }: NonNullable<BatchQueue['current']>) {
     let item = record.items.find((item) => item.state === 'pending');
     while (item) {
+      if (this.pace) {
+        await this.pace();
+        if (item.state !== 'pending') {
+          item = record.items.find((i) => i.state === 'pending');
+          continue;
+        }
+      }
       item.state = 'running';
       try {
         item.capture = await this.capture(item.url, options);
@@ -118,7 +141,11 @@ export class BatchQueue {
       } catch (error) {
         item.state = 'failed';
         item.error = error instanceof CaptureError ? error.code : 'internal_error';
+        if (['cloud_quota', 'cloud_access', 'storage_failed'].includes(item.error)) {
+          this.cancel(record.id);
+        }
       }
+      await this.checkpoint?.();
       item = record.items.find((item) => item.state === 'pending');
     }
   }

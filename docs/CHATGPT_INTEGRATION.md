@@ -1,5 +1,7 @@
 # Connect LonoUp Capture to ChatGPT
 
+For PC-independent capture, follow the [Cloudflare Worker OAuth guide](CLOUD_MCP.md). The remaining instructions cover the separate local gateway.
+
 LonoUp Capture keeps the Windows desktop workflow at `http://127.0.0.1:3000`. Codex still starts `src/agent/mcp.ts` over STDIO. The optional Remote MCP process listens separately on `127.0.0.1:3100` and connects to the same loopback REST API. It uses the existing capture engine, image renderer and SQLite History.
 
 The Remote MCP gateway offers one tool and one preview resource. The tool returns actual MCP image content. The MCP Apps preview shows the image in hosts that support MCP Apps, with its source, dimensions, format and a download button for the original export. Each result covers one screenshot.

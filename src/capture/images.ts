@@ -1,3 +1,5 @@
+import { cropGeometry } from './geometry';
+export { cropGeometry } from './geometry';
 import sharp from 'sharp';
 import { CaptureError } from './input';
 import { composeFrame } from './composer';
@@ -43,24 +45,6 @@ export async function normalizeLogo(bytes: Uint8Array) {
   } catch {
     throw new CaptureError('invalid_logo', 422);
   }
-}
-
-export function cropGeometry(width: number, height: number, config: Edit) {
-  let cropWidth = Math.max(1, Math.floor(width / config.zoom));
-  let cropHeight = Math.max(1, Math.floor(height / config.zoom));
-  if (config.ratio !== 'original') {
-    const [rw, rh] = config.ratio.split(':').map(Number) as [number, number];
-    const factor = Math.floor(Math.min(cropWidth / rw, cropHeight / rh));
-    if (factor < 1) throw new CaptureError('crop_too_small', 422);
-    cropWidth = rw * factor;
-    cropHeight = rh * factor;
-  }
-  return {
-    width: cropWidth,
-    height: cropHeight,
-    left: Math.round((width - cropWidth) * config.x),
-    top: Math.round((height - cropHeight) * config.y),
-  };
 }
 
 export async function renderImage(

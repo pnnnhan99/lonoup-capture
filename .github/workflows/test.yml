@@ -25,6 +25,10 @@ jobs:
         run: |
           bun run typecheck
           bun run lint
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun run test:worker:mcp
       - name: Run tests
         env:
           CAPTURE_REMOTE_PROTOCOL_ONLY: '1'

@@ -10,24 +10,18 @@ import {
 import { resolve, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CaptureError, type Mode, type Theme } from './input';
-import { defaultOverlay, edit, isId, type Edit, type Overlay, type RatioOverlays } from './schema';
+import { isId, type Edit, type Overlay, type RatioOverlays } from './schema';
 
-const MAX_CAPTURES = 60;
-const MAX_CAPTURE_BYTES = 256 * 1024 * 1024;
-const MAX_BRANDS = 25;
-const MAX_BACKGROUNDS = 24;
-const MAX_BACKGROUND_STORAGE = 48 * 1024 * 1024;
-
-export const initialSettings = {
-  language: 'en' as 'en' | 'vi',
-  appearance: 'system' as 'system' | Theme,
-  theme: 'light' as Theme,
-  captureMode: 'auto' as Mode,
-  defaultBrandId: null as string | null,
-  defaultEdit: null as Edit | null,
-  defaultPresetId: null as string | null,
-};
-
+import {
+  resolveEdit,
+  initialSettings,
+  MAX_CAPTURES,
+  MAX_CAPTURE_BYTES,
+  MAX_BRANDS,
+  MAX_BACKGROUNDS,
+  MAX_BACKGROUND_STORAGE,
+} from './defaults';
+export { initialSettings } from './defaults';
 type Settings = typeof initialSettings;
 type BrandRow = { id: string; name: string; logo: string; rules: string };
 type PresetRow = { id: string; name: string; config: string; overlays: string };
@@ -382,24 +376,17 @@ export class CaptureStore {
     presetChoice?: string | null,
     ratioChoice?: Edit['ratio']
   ) {
-    const { defaultBrandId, defaultEdit, defaultPresetId } = this.settings();
-    const presetId = presetChoice === undefined ? defaultPresetId : presetChoice;
-    const preset = presetId ? this.preset(presetId) : null;
-    const base = preset?.edit ?? defaultEdit ?? edit({});
-    const brandId =
-      brandChoice === undefined ? (preset?.edit.brandId ?? defaultBrandId) : brandChoice;
-    const rules = brandId ? this.brand(brandId).overlay : defaultOverlay;
-    const sameBrand = base.brandId === brandId;
-    const ratio = ratioChoice ?? base.ratio;
-    return this.availableEdit({
-      ...base,
-      brandId,
-      ratio,
-      logoId: sameBrand ? base.logoId : undefined,
-      overlay: sameBrand ? (preset?.overlays[ratio] ?? base.overlay) : rules,
-    });
+    return this.availableEdit(
+      resolveEdit(
+        this.settings(),
+        (id) => this.preset(id),
+        (id) => this.brand(id).overlay,
+        brandChoice,
+        presetChoice,
+        ratioChoice
+      )
+    );
   }
-
   private captureView(row: CaptureRow) {
     const editor = this.availableEdit(JSON.parse(row.editor) as Edit);
     return { ...row, editor, originalUrl: '/api/v1/captures/' + row.id + '/original' };
