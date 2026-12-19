@@ -78,6 +78,9 @@ export function createBatchView({
     progress.max = items.length;
     progress.value = count;
     const summary =
+      (record.active && Number(document.documentElement.dataset.retryAt) > Date.now()
+        ? t('cloud_wait') + ' · '
+        : '') +
       t('batchProgress').replace('{done}', String(count)).replace('{total}', String(items.length)) +
       (duplicates ? ' · ' + t('batchDuplicates').replace('{count}', String(duplicates)) : '');
     const status = node('batch-summary');
@@ -139,7 +142,10 @@ export function createBatchView({
         await request(path, data ? 'POST' : 'GET', data)
       ).json()) as BatchRecord | null;
       if (serial !== version) return;
-      if (JSON.stringify(next) !== JSON.stringify(record)) {
+      if (
+        (next?.active && document.documentElement.dataset.retryAt) ||
+        JSON.stringify(next) !== JSON.stringify(record)
+      ) {
         record = next;
         render();
       }

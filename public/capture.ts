@@ -1,3 +1,4 @@
+import { dispatch, loadAsset } from './runtime';
 import { actionIcon, mountActionIcons, type ActionIcon } from './action-icons';
 import { createEditorTabs, mountRatios, type EditorTool } from './editor-controls';
 import { createColorPicker } from './color-picker';
@@ -60,7 +61,12 @@ let savingEdit = false;
 function t(key: string) {
   return (Object.hasOwn(copy, key) ? copy[key] : copy.internal_error)![
     settings.language === 'vi' ? 1 : 0
-  ];
+  ].replace(
+    '{seconds}',
+    String(
+      Math.max(0, Math.ceil((Number(document.documentElement.dataset.retryAt) - Date.now()) / 1000))
+    )
+  );
 }
 
 function notice(key = '', error = false) {
@@ -75,17 +81,7 @@ function notice(key = '', error = false) {
 const failure = (error: unknown) => (error instanceof Error ? error.message : 'internal_error');
 
 async function request(path: string, method = 'GET', data?: object) {
-  const raw = data instanceof FormData || data instanceof File;
-  let response: Response;
-  try {
-    response = await fetch('/api/v1/' + path, {
-      method,
-      body: data ? (raw ? data : JSON.stringify(data)) : undefined,
-      headers: data && !raw ? { 'Content-Type': 'application/json' } : undefined,
-    });
-  } catch {
-    throw new Error('connection_error');
-  }
+  const response = await dispatch(path, method, data);
   if (!response.ok) {
     const result = (await response.json().catch(() => ({}))) as { error?: string };
     throw new Error(
@@ -531,7 +527,7 @@ function renderBrands() {
     frame.className = 'item-logo';
     const logo = document.createElement('img');
     logo.alt = '';
-    logo.src = brand.logoUrl;
+    void loadAsset(logo, brand.logoUrl).catch(() => notice('logo_missing', true));
     frame.append(logo);
     row.prepend(frame);
     actions.append(action('editBrand', 'edit', () => openBrand(brand)));
@@ -574,9 +570,8 @@ async function loadThumbnails() {
     for (const image of visibleThumbnails) {
       const url = thumbnails.get(image);
       if (image.isConnected && url) {
-        image.src = url;
         try {
-          await image.decode();
+          await loadAsset(image, url);
           image.classList.add('loaded');
         } catch {
           image.removeAttribute('src');
@@ -622,7 +617,7 @@ function renderHistory() {
     thumbnail.className = 'history-thumbnail';
     thumbnail.alt = '';
     row.prepend(thumbnail);
-    thumbnails.set(thumbnail, '/api/v1/captures/' + item.id + '/thumbnail');
+    thumbnails.set(thumbnail, 'captures/' + item.id + '/thumbnail');
     observeHistory.observe(thumbnail);
     details.title = item.url;
     actions.append(
@@ -695,7 +690,9 @@ function renderLogoLibrary() {
     row.className = 'logo-row';
     const image = new Image(36, 36);
     image.alt = '';
-    image.src = '/api/v1/brands/' + brandId + '/logos/' + logo.id;
+    void loadAsset(image, 'brands/' + brandId + '/logos/' + logo.id).catch(() =>
+      notice('logo_missing', true)
+    );
     const title = document.createElement('span');
     title.textContent = logo.name;
     const remove = action('delete', 'delete', () =>

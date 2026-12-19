@@ -2,7 +2,13 @@
 
 # LonoUp Capture
 
-LonoUp Capture turns a public GitHub README or webpage into a branded image. It runs on your computer and stores originals, logos, presets, and settings locally.
+LonoUp Capture turns a public GitHub README or webpage into a branded image. Choose native Bun, Docker Compose, or a private Cloudflare Worker. All three use the same editor. Local installations keep originals and settings on disk. The Worker uses Browser Run for public pages and keeps the library in the current browser.
+
+## Cloudflare Workers Free
+
+Read the [deployment checklist, parity matrix and evidence](docs/CLOUD.md) before merging. Configure owner-only Access and the two runtime bindings first. The existing Git integration builds Static Assets automatically. The cloud UI needs no local service. Editing, reopening and downloading existing images use no Browser Run time.
+
+Use `bun run test:worker` and `bun run test:worker:browser` for offline checks. The public-page and remote-binding checks have separate requirements in the checklist.
 
 ## Run locally
 

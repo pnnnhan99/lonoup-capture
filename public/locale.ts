@@ -329,6 +329,27 @@ export const copy: Record<string, [string, string]> = {
   capture_missing: ['This capture could not be found.', 'Không tìm thấy ảnh chụp này.'],
   invalid_name: ['Enter a name of 1 to 80 characters.', 'Nhập tên từ 1 đến 80 ký tự.'],
   invalid_fields: ['Check the values and try again.', 'Kiểm tra các giá trị rồi thử lại.'],
+  cloud_storage: [
+    'Captures stay in this browser on this device and site. Clearing site data or changing domains can make them unavailable. Download important files.',
+    'Ảnh chỉ lưu trong trình duyệt, thiết bị và tên miền này. Xóa dữ liệu hoặc đổi tên miền có thể làm mất quyền truy cập. Hãy tải ảnh quan trọng xuống.',
+  ],
+  storage_failed: [
+    'Browser storage unavailable or full. Check downloads for any new original.',
+    'Bộ nhớ trình duyệt bị chặn hoặc đầy. Kiểm tra ảnh gốc mới trong thư mục tải xuống.',
+  ],
+  cloud_access: [
+    'Sign in through Cloudflare Access or check the owner policy and Worker configuration.',
+    'Đăng nhập Cloudflare Access hoặc kiểm tra chính sách chủ sở hữu và cấu hình Worker.',
+  ],
+  cloud_quota: [
+    'Browser Run limit reached. Wait for quota to reset. Editing and downloads still work.',
+    'Đã hết hạn mức Browser Run. Chờ cấp lại hạn mức. Bạn vẫn có thể chỉnh sửa và tải ảnh.',
+  ],
+  cloud_wait: [
+    'Browser Run cooldown. Try again in {seconds}s.',
+    'Browser Run đang chờ. Thử lại sau {seconds} giây.',
+  ],
+  batch_interrupted: ['Interrupted. Retry to resume.', 'Bị gián đoạn. Thử lại để tiếp tục.'],
   internal_error: ['Something went wrong. Try again.', 'Đã xảy ra lỗi. Hãy thử lại.'],
   connection_error: ['Could not reach the local server.', 'Không thể kết nối máy chủ cục bộ.'],
 };
