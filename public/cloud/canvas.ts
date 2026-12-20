@@ -157,7 +157,8 @@ export async function render(
   id: string,
   config: Edit,
   preview: boolean,
-  get: (key: string) => Promise<Blob>
+  get: (key: string) => Promise<Blob>,
+  outputSize?: { width: number; height: number }
 ) {
   if (cached?.id !== id) {
     const bitmap = await createImageBitmap(await get(id));
@@ -170,7 +171,7 @@ export async function render(
   const card = config.card ?? { ...defaultCard, enabled: false };
   const bg = config.background ?? defaultBackground;
   const compose = config.canvas || config.card || config.background;
-  const { width, height } = compose ? canvasGeometry(crop, canvas, card) : crop;
+  const { width, height } = outputSize ?? (compose ? canvasGeometry(crop, canvas, card) : crop);
   const ctx = surface(width, height);
   if (config.format === 'jpeg') {
     ctx.fillStyle = 'white';
@@ -249,7 +250,7 @@ export async function render(
       card.fit,
       1,
       0.5,
-      0.5,
+      outputSize && card.fit === 'cover' ? config.y : 0.5,
       crop
     );
     if (bar) {

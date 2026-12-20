@@ -3,6 +3,7 @@ import puppeteer from 'puppeteer';
 import { URL, URLSearchParams } from 'node:url';
 import console from 'node:console';
 import { Buffer } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -198,10 +199,31 @@ try {
   assert.equal(name, 'capture_and_send_image');
   const widget = await call('resources/read', { uri: _meta.ui.resourceUri });
   assert.ok(widget.contents[0].text.includes('Download'));
+  for (const param of [
+    'width',
+    'height',
+    'background',
+    'preset',
+    'logo',
+    'overlay',
+    'fit',
+    'padding',
+  ])
+    assert.ok(list.tools[0].inputSchema.properties[param]);
   const capture = (args) => call('tools/call', { name, arguments: args });
   assert.equal((await capture({ url: 'http://127.0.0.1/' })).isError, true);
   const input = { url: 'https://github.com/octocat/Spoon-Knife', theme: 'dark' };
   assert.equal((await capture({ ...input, auth: { bearer: 'denied' } })).isError, true);
+  assert.equal(
+    (await capture({ ...input, logo: 'dev-lang-thang' })).structuredContent.error.code,
+    'logo_not_configured'
+  );
+  assert.equal(
+    (await capture({ ...input, preset: 'facebook-portrait', width: 900 })).structuredContent.error
+      .code,
+    'preset_size_conflict'
+  );
+  assert.ok((await capture({ ...input, background: 'url(invalid)' })).isError);
   const result = await capture(input);
   assert.equal(result.structuredContent.mode, 'readme');
   const image = result._meta.previewImage;
@@ -288,7 +310,37 @@ try {
     await sendResult({ content: [], structuredContent: {} });
     await frame.waitForFunction(() => document.querySelector('#preview').hidden);
     assert.equal(await frame.$eval('#download', (a) => a.hasAttribute('href')), false);
-    console.log('Sandboxed preview and download verified');
+    const blank = await browser.newPage();
+    await blank.setOfflineMode(true);
+    await blank.addScriptTag({ content: await readFile('build/mcp-compose.txt', 'utf8') });
+    const logo = await sharp({
+      create: { width: 120, height: 40, channels: 4, background: '#ff0088' },
+    })
+      .png()
+      .toBuffer();
+    const composed = await blank.evaluate((args) => globalThis.compose(args), {
+      source: sample.toString('base64'),
+      logo: logo.toString('base64'),
+      size: { width: 1080, height: 1350 },
+      layout: {
+        logo: 'dev-lang-thang',
+        preset: 'facebook-portrait',
+        background: '#ffffff',
+        overlay: { position: 'bottom-left' },
+      },
+      format: 'png',
+    });
+    const { data, info } = await sharp(Buffer.from(composed, 'base64'))
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], [1080, 1350]);
+    const pixel = (x, y) =>
+      data.subarray((y * 1080 + x) * 3, (y * 1080 + x) * 3 + 3).toString('hex');
+    assert.equal(pixel(0, 0), 'ffffff');
+    assert.equal(pixel(60, 1290), 'ff0088');
+    assert.equal(pixel(1020, 1270), 'ffffff');
+    console.log('Sandboxed preview, Facebook portrait, background and logo placement verified');
   } finally {
     await browser.close();
   }

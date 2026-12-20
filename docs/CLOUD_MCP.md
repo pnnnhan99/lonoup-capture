@@ -26,6 +26,38 @@ Keep **/authorize**, the UI, /api/* and /screenshot under owner-only Access. Nev
 2. Sign in via Access as the owner and approve only your own connection. Check that capture_and_send_image appears. With spare quota, ask in a new conversation “Capture https://example.com as PNG and show me the image.” Confirm the displayed image and downloaded file with the PC off. Check Browser Run usage and Worker CPU errors. Record CHATGPT_E2E_NOT_VERIFIED until this passes.
 3. The cloud tool sends PNG or JPEG in the widget metadata (_meta.previewImage, 3 MiB maximum before encoding). The model receives dimensions and capture details. Refresh the plugin tools after upgrading the preview template and start a new capture. Use JPEG or a shorter page for large results. The Worker stores no captures in KV and cannot read browser History, logos, presets or local files. Only submit public URLs without secrets. ChatGPT can retain conversation content.
 
+## Format a social image
+
+Refresh the plugin tools after deployment. The cloud capture tool accepts these optional fields alongside url, mode, theme, format and readme.
+
+| Field | Meaning |
+| --- | --- |
+| width, height | Final pixels from 64 to 4096 per explicit dimension. One dimension preserves source proportions. The output limit is 16 million pixels and 10000 per inferred edge. readme.height independently limits source content. |
+| preset | facebook-portrait (1080 × 1350), facebook-square (1080 × 1080), facebook-landscape (1200 × 630). Explicit dimensions must agree with the preset. |
+| background, padding | Hex color #RRGGBB and margin as a fraction of the shorter edge from 0 to 0.3. |
+| fit | contain preserves all captured content. cover crops excess height from the bottom and excess width symmetrically. |
+| logo, overlay | dev-lang-thang with bottom-left placement by default. Set position, size, opacity, padding or custom x and y fractions in overlay. |
+
+Example request for the first portion of a long README
+
+~~~json
+{
+  "url": "https://github.com/pnnnhan99/awesome-free-dev-tools",
+  "mode": "readme",
+  "theme": "light",
+  "format": "png",
+  "preset": "facebook-portrait",
+  "background": "#ffffff",
+  "fit": "cover",
+  "logo": "dev-lang-thang",
+  "overlay": { "position": "bottom-left" }
+}
+~~~
+
+The Worker closes the captured page and runs the shared Canvas renderer on a fresh offline page in the same Browser Run session. Layout processing uses additional session time. Requests without layout fields keep the original screenshot. Layouts default to a white background, 5% inset with a preset or color, 9% for a branded preset and zero otherwise. A long page can become unreadable with contain.
+
+The logo is opt-in. Save a small trusted transparent PNG as base64 without a data URL prefix in production secret DEV_LANG_THANG_LOGO. For a longer value split at 4800 characters and store the remaining characters in DEV_LANG_THANG_LOGO_2 (up to another 4800). Remove the second secret when switching to a single chunk. Never commit these values. The logo is visible in branded exports. Local brand and preset libraries remain private. Missing logo configuration fails before browser acquisition.
+
 ## Check configuration after deployment
 
 Send an unauthenticated POST with an empty JSON object and Content-Type application/json to /mcp. This does not start a browser. Expect HTTP 401 with a Bearer challenge. A 503 with mcp_not_configured means the Worker stopped before token validation. Check production runtime secrets MCP_OWNER_EMAIL, ACCESS_AUD and ACCESS_ISSUER, plus OAUTH_KV, MCP_LIMIT and CAPTURE_LIMIT. Restore missing secrets in the production dashboard. The keep_vars setting preserves existing dashboard variables across Git deployments, including unrelated variables. It cannot recover deleted values. A 401 alone does not verify the values or a successful capture.

@@ -47,3 +47,12 @@ await writeFile(
 
 // Bundled as a Worker text module, outside the public asset directory.
 await writeFile('build/mcp-preview.txt', await previewHtml());
+
+const composer = await Bun.build({
+  entrypoints: ['public/cloud/mcp-compose.ts'],
+  target: 'browser',
+  format: 'iife',
+  minify: true,
+});
+if (!composer.success) throw new AggregateError(composer.logs);
+await writeFile('build/mcp-compose.txt', await composer.outputs[0]!.text());
