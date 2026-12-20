@@ -25,10 +25,6 @@ jobs:
         run: |
           bun run typecheck
           bun run lint
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: bun run test:worker:mcp
       - name: Run tests
         env:
           CAPTURE_REMOTE_PROTOCOL_ONLY: '1'
@@ -46,6 +42,10 @@ jobs:
       - uses: oven-sh/setup-bun@v1
       - run: bun install --frozen-lockfile
       - run: bun x puppeteer browsers install chrome
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun run test:worker:mcp
       - run: bun run test:mvp:browser
       - run: bun test test/remote-mcp.test.ts
   docker-acceptance:

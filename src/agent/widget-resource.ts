@@ -3,24 +3,18 @@ import { registerAppResource, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/e
 
 export const widgetUri = 'ui://lonoup-capture/preview.html';
 
-export function registerPreview(server: McpServer, html: string, origin: string) {
-  registerAppResource(
-    server,
-    'Capture preview',
-    widgetUri,
-    { mimeType: RESOURCE_MIME_TYPE },
-    (uri) => ({
-      contents: [
-        {
-          uri: uri.href,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: html,
-          _meta: {
-            ui: { csp: { resourceDomains: [origin] } },
-            'openai/widgetCSP': { resource_domains: [origin], redirect_domains: [origin] },
-          },
+export function registerPreview(server: McpServer, html: string, origin: string, uri = widgetUri) {
+  registerAppResource(server, 'Capture preview', uri, { mimeType: RESOURCE_MIME_TYPE }, (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: RESOURCE_MIME_TYPE,
+        text: html,
+        _meta: {
+          ui: { csp: { resourceDomains: [origin] } },
+          'openai/widgetCSP': { resource_domains: [origin], redirect_domains: [origin] },
         },
-      ],
-    })
-  );
+      },
+    ],
+  }));
 }
