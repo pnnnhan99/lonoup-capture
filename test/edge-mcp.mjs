@@ -1,3 +1,5 @@
+/* global document, window */
+import puppeteer from 'puppeteer';
 import { URL, URLSearchParams } from 'node:url';
 import console from 'node:console';
 import { Buffer } from 'node:buffer';
@@ -202,10 +204,94 @@ try {
   assert.equal((await capture({ ...input, auth: { bearer: 'denied' } })).isError, true);
   const result = await capture(input);
   assert.equal(result.structuredContent.mode, 'readme');
-  const image = result.content.find((block) => block.type === 'image');
+  const image = result._meta.previewImage;
   assert.equal(image.mimeType, 'image/png');
   assert.equal((await sharp(Buffer.from(image.data, 'base64')).metadata()).width, 1);
-  assert.ok(result._meta.inlineDownload);
+  assert.ok(!JSON.stringify(result.content).includes(image.data));
+  const browser = await puppeteer.launch();
+  try {
+    const page = await browser.newPage();
+    await page.evaluate((html) => {
+      const frame = document.createElement('iframe');
+      frame.sandbox.add('allow-scripts', 'allow-downloads');
+      window.addEventListener('message', ({ source, data }) => {
+        if (source !== frame.contentWindow) return;
+        if (data.method === 'ui/initialize')
+          frame.contentWindow.postMessage(
+            {
+              jsonrpc: '2.0',
+              id: data.id,
+              result: {
+                protocolVersion: data.params.protocolVersion,
+                hostInfo: { name: 'test', version: '1' },
+                hostCapabilities: {},
+                hostContext: {},
+              },
+            },
+            '*'
+          );
+        if (data.method === 'ui/notifications/initialized') frame.dataset.ready = 'yes';
+      });
+      frame.srcdoc = html;
+      document.body.append(frame);
+    }, widget.contents[0].text);
+    const frame = await (await page.waitForSelector('iframe[data-ready]')).contentFrame();
+    async function sendResult(params) {
+      await page.evaluate(
+        (params) =>
+          document
+            .querySelector('iframe')
+            .contentWindow.postMessage(
+              { jsonrpc: '2.0', method: 'ui/notifications/tool-result', params },
+              '*'
+            ),
+        params
+      );
+    }
+    await sendResult(result);
+    await frame.waitForFunction(() => document.querySelector('#image').naturalWidth === 1);
+    assert.equal(
+      await frame.$eval('#download', (a) => a.href),
+      'data:image/png;base64,' + image.data
+    );
+    const png = await sharp({
+      create: { width: 878, height: 6424, channels: 3, background: 'white' },
+    })
+      .png()
+      .toBuffer();
+    const sample = await sharp(png)
+      .composite([
+        {
+          input: {
+            create: {
+              width: 878,
+              height: 320,
+              channels: 3,
+              noise: { type: 'gaussian', mean: 128, sigma: 15 },
+            },
+          },
+          top: 0,
+          left: 0,
+        },
+      ])
+      .png()
+      .toBuffer();
+    assert.ok(sample.length > 524288 && sample.length < 3145728);
+    await sendResult({
+      content: [],
+      structuredContent: { width: 878, height: 6424, format: 'png' },
+      _meta: { previewImage: { mimeType: 'image/png', data: sample.toString('base64') } },
+    });
+    await frame.waitForFunction(() => document.querySelector('#image').naturalHeight === 6424);
+    assert.equal(await frame.$eval('#preview', (el) => el.hidden), false);
+    assert.ok(await frame.$eval('.scroll', (el) => el.scrollHeight > el.clientHeight));
+    await sendResult({ content: [], structuredContent: {} });
+    await frame.waitForFunction(() => document.querySelector('#preview').hidden);
+    assert.equal(await frame.$eval('#download', (a) => a.hasAttribute('href')), false);
+    console.log('Sandboxed preview and download verified');
+  } finally {
+    await browser.close();
+  }
   const failed = await capture({
     url: 'https://github.com/pnnnhan99/awesome-free-dev-tools',
     mode: 'readme',

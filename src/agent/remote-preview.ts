@@ -27,22 +27,34 @@ function imageLink(value: unknown, download: boolean) {
 }
 
 app.ontoolresult = (result) => {
-  const output = result.structuredContent;
+  const output = result.structuredContent ?? {};
   const viewUrl = imageLink(result._meta?.viewUrl, false);
   const downloadUrl = imageLink(result._meta?.downloadUrl, true);
   preview.hidden = true;
   image.removeAttribute('src');
-  const embedded =
-    result._meta?.inlineDownload === true &&
-    result.content?.find(
-      (block) =>
-        block.type === 'image' &&
-        ['image/png', 'image/jpeg'].includes(block.mimeType) &&
-        block.data.length <= 4194304 &&
-        /^[A-Za-z0-9+/]+={0,2}$/.test(block.data)
+  image.onload = null;
+  image.onerror = null;
+  download.removeAttribute('href');
+  download.removeAttribute('download');
+  download.target = '_blank';
+  const validImage = (value: unknown): value is { mimeType: string; data: string } => {
+    if (!value || typeof value !== 'object') return false;
+    const { mimeType, data } = value as Record<string, unknown>;
+    return (
+      (mimeType === 'image/png' || mimeType === 'image/jpeg') &&
+      typeof data === 'string' &&
+      data.length <= 4194304 &&
+      /^[A-Za-z0-9+/]+={0,2}$/.test(data)
     );
-  if (!output || result.isError || (!embedded && (!viewUrl || !downloadUrl))) {
-    status.textContent = 'Image unavailable.';
+  };
+  const supplied = result._meta?.previewImage;
+  const embedded = validImage(supplied)
+    ? supplied
+    : !viewUrl && result.content?.find((block) => block.type === 'image' && validImage(block));
+  if (result.isError || (!embedded && (!viewUrl || !downloadUrl))) {
+    status.textContent = result.isError
+      ? 'Capture failed.'
+      : 'No image data received. Refresh the plugin and try again.';
     return;
   }
   el('source').textContent = typeof output.sourceUrl === 'string' ? output.sourceUrl : '';
@@ -52,11 +64,14 @@ app.ontoolresult = (result) => {
     String(output.height) +
     ' · ' +
     String(output.format).toUpperCase();
-  if (embedded && embedded.type === 'image') {
+  if (validImage(embedded)) {
     const data = 'data:' + embedded.mimeType + ';base64,' + embedded.data;
     download.href = data;
     download.download = embedded.mimeType === 'image/png' ? 'lonoup.png' : 'lonoup.jpg';
     download.removeAttribute('target');
+    image.onerror = () => {
+      status.textContent = 'Could not display the image. Try Download.';
+    };
     image.src = data;
     status.textContent = '';
     preview.hidden = false;
