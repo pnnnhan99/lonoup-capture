@@ -38,6 +38,12 @@ Refresh the plugin tools after deployment. The cloud capture tool accepts these 
 | fit | contain preserves all captured content. cover crops excess height from the bottom and excess width symmetrically. |
 | logo, overlay | dev-lang-thang with bottom-left placement by default. Set position, size, opacity, padding or custom x and y fractions in overlay. |
 
+For the branded Facebook layout, send only the URL and preset. GitHub repositories default to README mode. The defaults are light theme, PNG, white 1080 × 1350 canvas, top crop and bottom-left logo. Explicit styling overrides take precedence.
+
+~~~json
+{"url":"https://github.com/pnnnhan99/awesome-free-dev-tools","preset":"dev-lang-thang"}
+~~~
+
 Example request for the first portion of a long README
 
 ~~~json

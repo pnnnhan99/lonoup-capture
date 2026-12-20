@@ -224,6 +224,11 @@ try {
     'preset_size_conflict'
   );
   assert.ok((await capture({ ...input, background: 'url(invalid)' })).isError);
+  assert.ok(list.tools[0].inputSchema.properties.preset.enum.includes('dev-lang-thang'));
+  assert.equal(
+    (await capture({ url: input.url, preset: 'dev-lang-thang' })).structuredContent.error.code,
+    'logo_not_configured'
+  );
   const result = await capture(input);
   assert.equal(result.structuredContent.mode, 'readme');
   const image = result._meta.previewImage;

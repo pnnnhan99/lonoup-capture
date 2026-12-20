@@ -3,6 +3,7 @@ import { overlaySchema } from './tool-schema';
 import { CaptureError } from '../capture/input';
 
 const presets = {
+  'dev-lang-thang': [1080, 1350],
   'facebook-portrait': [1080, 1350],
   'facebook-square': [1080, 1080],
   'facebook-landscape': [1200, 630],
@@ -15,9 +16,11 @@ export const layoutFields = {
     'Output image height in pixels. Use readme.height to limit source content.'
   ),
   preset: z
-    .enum(['facebook-portrait', 'facebook-square', 'facebook-landscape'])
+    .enum(['dev-lang-thang', 'facebook-portrait', 'facebook-square', 'facebook-landscape'])
     .optional()
-    .describe('Facebook sizes: portrait 1080x1350, square 1080x1080, landscape 1200x630.'),
+    .describe(
+      'dev-lang-thang: branded white 1080x1350 top crop. Facebook sizes: portrait 1080x1350, square 1080x1080, landscape 1200x630.'
+    ),
   background: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)
@@ -35,12 +38,31 @@ export const layoutFields = {
     .describe(
       'Contain keeps the whole screenshot. Cover fills the canvas and crops tall pages from the top.'
     ),
-  logo: z.enum(['dev-lang-thang']).optional().describe('Dev Lang Thang logo. Omit for no logo.'),
+  logo: z
+    .enum(['dev-lang-thang'])
+    .optional()
+    .describe('Dev Lang Thang logo. Included in the dev-lang-thang preset.'),
   overlay: overlaySchema.describe('Logo placement, default bottom-left. Requires logo.'),
 };
 export type Layout = z.infer<z.ZodObject<typeof layoutFields>>;
 export function layoutFor(input: Layout) {
   if (!Object.values(input).some((v) => v !== undefined)) return;
+  if (input.preset === 'dev-lang-thang') {
+    input = {
+      ...input,
+      logo: 'dev-lang-thang',
+      fit: input.fit ?? 'cover',
+      background: input.background ?? '#ffffff',
+      padding: input.padding ?? 0.09,
+      overlay: {
+        position: 'bottom-left',
+        size: 0.18,
+        opacity: 1,
+        padding: 0.022,
+        ...input.overlay,
+      },
+    };
+  }
   if (input.overlay && !input.logo) throw new CaptureError('logo_required', 400);
   const preset = input.preset && presets[input.preset];
   const width = input.width ?? preset?.[0],
