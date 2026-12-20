@@ -50,21 +50,21 @@ export async function framePage(
         root.setAttribute('data-dark-theme', 'dark');
         root.style.colorScheme = theme;
       }
-      const visible = (node: Element) => {
-        const bounds = node.getBoundingClientRect();
-        const style = getComputedStyle(node);
-        return (
-          bounds.width > 0 &&
-          bounds.height > 0 &&
-          style.visibility !== 'hidden' &&
-          style.display !== 'none'
-        );
-      };
+      // Keep this predicate inline. Wrangler adds a Worker-only __name helper to named callbacks.
       const element =
         mode === 'readme'
           ? candidates
               .flatMap((candidate) => Array.from(document.querySelectorAll(candidate)))
-              .find(visible)
+              .find((node: Element) => {
+                const bounds = node.getBoundingClientRect();
+                const style = getComputedStyle(node);
+                return (
+                  bounds.width > 0 &&
+                  bounds.height > 0 &&
+                  style.visibility !== 'hidden' &&
+                  style.display !== 'none'
+                );
+              })
           : undefined;
       if (mode === 'readme' && !element) return null;
       if (element) element.setAttribute('data-lonoup-readme', '');
