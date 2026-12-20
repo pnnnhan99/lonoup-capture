@@ -1,7 +1,11 @@
+import { renderSession } from '../src/worker-session';
 import { framePage } from '../src/capture/framing';
 import { edge } from '../src/edge';
-// The only replacement inside the test Worker is Browser Run.
-export default edge(async (_, options) => {
+// Exercise the Worker preflight with fixture DNS and Browser Run services.
+export default edge(async (binding, options, signal) => {
+  if (options.url === 'https://github.com/pnnnhan99/awesome-free-dev-tools') {
+    return renderSession(binding, options, signal);
+  }
   if (
     options.url !== 'https://github.com/octocat/Spoon-Knife' ||
     options.mode !== 'readme' ||

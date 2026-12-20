@@ -27,6 +27,8 @@ const assertion = (email) =>
     .sign(pair.privateKey);
 const unexpected = [];
 const dir = resolve('build/mcp-test');
+const stages = [];
+let redirectDns = false;
 const mf = new Miniflare({
   modules: true,
   modulesRoot: dir,
@@ -34,6 +36,19 @@ const mf = new Miniflare({
   modulesRules: [{ type: 'Text', include: ['**/*.txt'] }],
   compatibilityDate: '2026-06-21',
   compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'enable_request_signal'],
+  serviceBindings: {
+    BROWSER: async (request) => {
+      const path = new URL(request.url).pathname;
+      stages.push(path);
+      if (path === '/v1/limits')
+        return EdgeResponse.json({
+          activeSessions: [],
+          allowedBrowserAcquisitions: 1,
+          maxConcurrentSessions: 3,
+        });
+      return new EdgeResponse('private test details', { status: 403 });
+    },
+  },
   kvNamespaces: ['OAUTH_KV'],
   bindings: { ACCESS_AUD: 'fixture', ACCESS_ISSUER: issuer, MCP_OWNER_EMAIL: owner },
   ratelimits: {
@@ -41,6 +56,14 @@ const mf = new Miniflare({
     CAPTURE_LIMIT: { simple: { limit: 3, period: 60 } },
   },
   outboundService: async (req) => {
+    if (req.url.startsWith('https://cloudflare-dns.com/dns-query?name=github.com&')) {
+      if (redirectDns)
+        return new EdgeResponse(null, {
+          status: 302,
+          headers: { Location: 'https://redirect.invalid/' },
+        });
+      return EdgeResponse.json({ Status: 0, Answer: [{ type: 1, data: '140.82.112.4' }] });
+    }
     if (req.url === issuer + '/cdn-cgi/access/certs') return EdgeResponse.json({ keys: [jwk] });
     if (req.url === 'https://chatgpt.com/oauth/jwks.json')
       return EdgeResponse.json({
@@ -183,7 +206,21 @@ try {
   assert.equal(image.mimeType, 'image/png');
   assert.equal((await sharp(Buffer.from(image.data, 'base64')).metadata()).width, 1);
   assert.ok(result._meta.inlineDownload);
-  for (let i = 0; i < 2; i++) assert.ok((await capture(input))._meta.inlineDownload);
+  const failed = await capture({
+    url: 'https://github.com/pnnnhan99/awesome-free-dev-tools',
+    mode: 'readme',
+    theme: 'light',
+    format: 'png',
+  });
+  assert.equal(failed.structuredContent.error.code, 'browser_launch_failed');
+  assert.ok(!JSON.stringify(failed).includes('private test details'));
+  assert.deepEqual(stages, ['/v1/limits', '/v1/devtools/browser']);
+  redirectDns = true;
+  const deniedRedirect = await capture({
+    url: 'https://github.com/pnnnhan99/awesome-free-dev-tools',
+  });
+  assert.equal(deniedRedirect.structuredContent.error.code, 'blocked_target');
+  assert.equal(stages.length, 2);
   assert.match(JSON.stringify(await capture(input)), /rate_limited/);
   const proof = await new SignJWT({})
     .setIssuer(client)
