@@ -18,7 +18,8 @@ async function publicHost(host: string) {
         'https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(host) + '&type=' + type,
         {
           headers: { accept: 'application/dns-json' },
-          redirect: 'error',
+          // workerd supports manual or follow. Reject redirects via response.ok below.
+          redirect: 'manual',
           signal: AbortSignal.timeout(4000),
         }
       );
@@ -40,6 +41,29 @@ export async function renderSession(
   o: ReturnType<typeof normalize>,
   signal: AbortSignal
 ) {
+  let stage = 'dns';
+  try {
+    return await runSession(binding, o, signal, (next) => {
+      stage = next;
+    });
+  } catch (error) {
+    if (error instanceof CaptureError) throw error;
+    const code = /429|quota|rate limit|browser time/i.test(String(error))
+      ? 'cloud_quota'
+      : /timeout/i.test(String(error))
+        ? 'capture_timeout'
+        : `browser_${stage}_failed`;
+    console.warn({ event: 'capture_failed', stage, code });
+    throw new CaptureError(code, code === 'cloud_quota' ? 429 : 502);
+  }
+}
+
+async function runSession(
+  binding: BrowserRun,
+  o: ReturnType<typeof normalize>,
+  signal: AbortSignal,
+  onStage: (stage: string) => void
+) {
   const hosts = new Map<string, Promise<boolean>>();
   function allowed(url: string) {
     const host = targetUrl(url).hostname;
@@ -48,6 +72,7 @@ export async function renderSession(
     return hosts.get(host) ?? false;
   }
   if (!(await allowed(o.url))) throw new CaptureError('blocked_target', 422);
+  onStage('limits');
   const limits = await puppeteer.limits(binding as unknown as BrowserWorker);
   if (
     limits.allowedBrowserAcquisitions < 1 ||
@@ -79,6 +104,7 @@ export async function renderSession(
           : [site, '*.' + site, ...(site.startsWith('www.') ? [site.slice(4)] : [])],
         allowedDomainSets: ['common-cdns'],
       };
+  onStage('launch');
   const browser = await puppeteer.launch(binding as unknown as BrowserWorker, { guardrails });
   let closing: Promise<void> | undefined;
   const close = () => (closing ??= browser.close().catch(() => undefined));
@@ -86,6 +112,7 @@ export async function renderSession(
   signal.addEventListener('abort', close, { once: true });
   try {
     signal.throwIfAborted();
+    onStage('setup');
     const page = await browser.newPage();
     await page.setBypassServiceWorker(true);
     await page.setJavaScriptEnabled(false);
@@ -124,7 +151,8 @@ export async function renderSession(
       if (main) blocked = true;
       await req.abort().catch(() => undefined);
     });
-    return await capturePage(page, o, () => blocked);
+    onStage('navigation');
+    return await capturePage(page, o, () => blocked, onStage);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', close);
@@ -134,7 +162,8 @@ export async function renderSession(
 export async function capturePage(
   page: import('@cloudflare/puppeteer').Page,
   o: ReturnType<typeof normalize>,
-  blocked: () => boolean
+  blocked: () => boolean,
+  onStage?: (stage: 'framing' | 'screenshot') => void
 ) {
   const response = await page
     .goto(o.url, { timeout: o.timeout, waitUntil: o.waitUntil })
@@ -148,6 +177,7 @@ export async function capturePage(
   if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(response.headers()['content-type'] ?? '')) {
     throw new CaptureError('page_unavailable', 422);
   }
+  onStage?.('framing');
   if (o.selector) {
     const box = await page.evaluate((sel) => {
       const r = document.querySelector(sel)?.getBoundingClientRect();
@@ -173,6 +203,7 @@ export async function capturePage(
     throw new CaptureError('page_too_large', 422);
   }
   const title = (await page.title()).slice(0, 200);
+  onStage?.('screenshot');
   const bytes = await page.screenshot({
     type: o.type,
     ...(o.type === 'png' ? {} : { quality: o.quality }),
