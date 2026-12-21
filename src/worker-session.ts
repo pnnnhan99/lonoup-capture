@@ -1,3 +1,4 @@
+import type { Browser } from '@cloudflare/puppeteer';
 import puppeteer, { type BrowserWorker } from '@cloudflare/puppeteer';
 import type { BrowserRun } from '@cloudflare/workers-types';
 import { CaptureError, publicAddress, targetUrl } from './capture/input';
@@ -36,16 +37,25 @@ async function publicHost(host: string) {
   return answers.length > 0 && answers.every((r) => publicAddress(r.data));
 }
 
+type Captured = Awaited<ReturnType<typeof capturePage>>;
+type Finish = (browser: Browser, original: Captured) => Promise<Captured>;
 export async function renderSession(
   binding: BrowserRun,
   o: ReturnType<typeof normalize>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  finish?: Finish
 ) {
   let stage = 'dns';
   try {
-    return await runSession(binding, o, signal, (next) => {
-      stage = next;
-    });
+    return await runSession(
+      binding,
+      o,
+      signal,
+      (next) => {
+        stage = next;
+      },
+      finish
+    );
   } catch (error) {
     if (error instanceof CaptureError) throw error;
     const code = /429|quota|rate limit|browser time/i.test(String(error))
@@ -62,7 +72,8 @@ async function runSession(
   binding: BrowserRun,
   o: ReturnType<typeof normalize>,
   signal: AbortSignal,
-  onStage: (stage: string) => void
+  onStage: (stage: string) => void,
+  finish?: Finish
 ) {
   const hosts = new Map<string, Promise<boolean>>();
   function allowed(url: string) {
@@ -152,7 +163,12 @@ async function runSession(
       await req.abort().catch(() => undefined);
     });
     onStage('navigation');
-    return await capturePage(page, o, () => blocked, onStage);
+    const original = await capturePage(page, o, () => blocked, onStage);
+    if (!finish) return original;
+    onStage('composition');
+    await page.close();
+    signal.throwIfAborted();
+    return await finish(browser, original);
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', close);

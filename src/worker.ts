@@ -10,6 +10,8 @@ export interface Env {
   CAPTURE_LIMIT: RateLimit;
   ACCESS_ISSUER?: string;
   ACCESS_AUD?: string;
+  DEV_LANG_THANG_LOGO?: string;
+  DEV_LANG_THANG_LOGO_2?: string;
 }
 export const origin = 'https://screenshot-worker.pnnn240299.workers.dev';
 const MAX_JSON_BODY_BYTES = 65536;

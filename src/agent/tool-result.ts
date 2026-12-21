@@ -4,6 +4,9 @@ import { CaptureError } from '../capture/input';
 const messages: Record<string, string> = {
   authentication_required: 'Connect an approved OAuth account to capture images.',
   insufficient_scope: 'Authorize the requested scopes and try again.',
+  logo_not_configured: 'The owner must configure the Dev Lang Thang logo before capturing.',
+  logo_required: 'Choose a logo when setting overlay options.',
+  preset_size_conflict: 'Use the preset dimensions or omit the preset for a custom size.',
   image_too_large:
     'The export exceeds the transfer limit. Try a smaller README height or a compressed format.',
   download_capacity:
