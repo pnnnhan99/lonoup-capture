@@ -210,12 +210,21 @@ try {
     'padding',
   ])
     assert.ok(list.tools[0].inputSchema.properties[param]);
+  const fields = list.tools[0].inputSchema.properties;
+  assert.ok(fields.logo.enum.includes('dev-lang-thang'));
+  assert.ok(fields.overlay.properties.position.enum.includes('bottom-left'));
   const capture = (args) => call('tools/call', { name, arguments: args });
   assert.equal((await capture({ url: 'http://127.0.0.1/' })).isError, true);
   const input = { url: 'https://github.com/octocat/Spoon-Knife', theme: 'dark' };
   assert.equal((await capture({ ...input, auth: { bearer: 'denied' } })).isError, true);
   assert.equal(
-    (await capture({ ...input, logo: 'dev-lang-thang' })).structuredContent.error.code,
+    (
+      await capture({
+        ...input,
+        logo: 'dev-lang-thang',
+        overlay: { position: 'bottom-left', opacity: 0.8 },
+      })
+    ).structuredContent.error.code,
     'logo_not_configured'
   );
   assert.equal(
@@ -231,10 +240,13 @@ try {
   );
   const result = await capture(input);
   assert.equal(result.structuredContent.mode, 'readme');
-  const image = result._meta.previewImage;
+  const images = result.content.filter((block) => block.type === 'image');
+  assert.equal(images.length, 1);
+  const [image] = images;
+  assert.equal(result._meta?.previewImage, undefined);
   assert.equal(image.mimeType, 'image/png');
   assert.equal((await sharp(Buffer.from(image.data, 'base64')).metadata()).width, 1);
-  assert.ok(!JSON.stringify(result.content).includes(image.data));
+  assert.equal(JSON.stringify(result).split(image.data).length, 2);
   const browser = await puppeteer.launch();
   try {
     const page = await browser.newPage();
@@ -305,9 +317,8 @@ try {
       .toBuffer();
     assert.ok(sample.length > 524288 && sample.length < 3145728);
     await sendResult({
-      content: [],
+      content: [{ type: 'image', mimeType: 'image/png', data: sample.toString('base64') }],
       structuredContent: { width: 878, height: 6424, format: 'png' },
-      _meta: { previewImage: { mimeType: 'image/png', data: sample.toString('base64') } },
     });
     await frame.waitForFunction(() => document.querySelector('#image').naturalHeight === 6424);
     assert.equal(await frame.$eval('#preview', (el) => el.hidden), false);
