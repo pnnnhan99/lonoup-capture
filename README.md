@@ -6,6 +6,8 @@ LonoUp Capture turns a public GitHub README or webpage into a branded image. Cho
 
 ## Cloudflare Workers Free
 
+**Tiếng Việt** · [Kết nối ChatGPT và làm mới plugin](docs/chatgpt/README.md) · [Mẫu lệnh chụp và gắn logo](docs/chatgpt/MAU_LENH.md) · [Xử lý lỗi](docs/chatgpt/VAN_HANH.md)
+
 [Connect ChatGPT to the Worker](docs/CLOUD_MCP.md) for public page captures while your computer is off. The optional OAuth setup shares the web editor’s Browser Run allowance.
 
 Read the [deployment checklist, parity matrix and evidence](docs/CLOUD.md) before merging. Configure owner-only Access and the two runtime bindings first. The existing Git integration builds Static Assets automatically. The cloud UI needs no local service. Editing, reopening and downloading existing images use no Browser Run time.

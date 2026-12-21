@@ -1,6 +1,8 @@
 # ChatGPT on the existing Free Worker
 
-The production MCP URL is `https://screenshot-worker.pnnn240299.workers.dev/mcp`. This is a rollout target. Local tests do not establish production availability. After setup, the PC, Bun server and tunnel can stay off.
+[Tiếng Việt · Kết nối, làm mới công cụ và xử lý lỗi](chatgpt/README.md)
+
+The production MCP URL is `https://screenshot-worker.pnnn240299.workers.dev/mcp`. Verify the production revision after deployment. After setup, the PC, Bun server and tunnel can stay off.
 
 ## Before merging
 
@@ -28,12 +30,12 @@ Keep **/authorize**, the UI, /api/* and /screenshot under owner-only Access. Nev
 
 ## Format a social image
 
-Refresh the plugin tools after deployment. The cloud capture tool accepts these optional fields alongside url, mode, theme, format and readme.
+In ChatGPT web, open Settings → Plugins → LonoUp Capture → Manage app → Refresh tools. Wait for “Tools refreshed” and start a new chat. The cloud capture tool accepts these optional fields alongside url, mode, theme, format and readme.
 
 | Field | Meaning |
 | --- | --- |
 | width, height | Final pixels from 64 to 4096 per explicit dimension. One dimension preserves source proportions. The output limit is 16 million pixels and 10000 per inferred edge. readme.height independently limits source content. |
-| preset | facebook-portrait (1080 × 1350), facebook-square (1080 × 1080), facebook-landscape (1200 × 630). Explicit dimensions must agree with the preset. |
+| preset | dev-lang-thang (branded 1080 × 1350), facebook-portrait (1080 × 1350), facebook-square (1080 × 1080), facebook-landscape (1200 × 630). Explicit dimensions must agree with the preset. |
 | background, padding | Hex color #RRGGBB and margin as a fraction of the shorter edge from 0 to 0.3. |
 | fit | contain preserves all captured content. cover crops excess height from the bottom and excess width symmetrically. |
 | logo, overlay | dev-lang-thang with bottom-left placement by default. Set position, size, opacity, padding or custom x and y fractions in overlay. |
